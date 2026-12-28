@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +73,9 @@ import androidx.media3.ui.PlayerView
 import android.database.Cursor
 import android.widget.Toast
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class VideoItem(
     val id: Long,
@@ -107,15 +111,18 @@ private fun NexaPlayApp() {
     var hasPermission by remember { mutableStateOf(hasVideoPermission(context)) }
     var loading by remember { mutableStateOf(false) }
     val favorites = remember { mutableStateListOf<Long>() }
+    val scope = rememberCoroutineScope()
 
     fun refreshVideos() {
         if (!hasVideoPermission(context)) {
             hasPermission = false
             return
         }
-        loading = true
-        videos = loadDeviceVideos(context)
-        loading = false
+        scope.launch {
+            loading = true
+            videos = withContext(Dispatchers.IO) { loadDeviceVideos(context) }
+            loading = false
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
