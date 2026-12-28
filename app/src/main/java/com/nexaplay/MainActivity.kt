@@ -109,7 +109,7 @@ private fun NexaPlayApp() {
     val favorites = remember { mutableStateListOf<Long>() }
 
     fun refreshVideos() {
-        if (!hasVideoPermission()) {
+        if (!hasVideoPermission(context)) {
             hasPermission = false
             return
         }
@@ -121,7 +121,7 @@ private fun NexaPlayApp() {
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        hasPermission = hasVideoPermission()
+        hasPermission = hasVideoPermission(context)
         if (hasPermission) {
             refreshVideos()
         } else {
@@ -134,7 +134,7 @@ private fun NexaPlayApp() {
     }
 
     LaunchedEffect(Unit) {
-        hasPermission = hasVideoPermission()
+        hasPermission = hasVideoPermission(context)
         if (hasPermission) refreshVideos()
     }
 
@@ -455,11 +455,11 @@ private fun hasVideoPermission(context: android.content.Context): Boolean {
                 ) == PackageManager.PERMISSION_GRANTED
         }
         Build.VERSION.SDK_INT >= 33 -> ContextCompat.checkSelfPermission(
-            appContext,
+            context,
             Manifest.permission.READ_MEDIA_VIDEO
         ) == PackageManager.PERMISSION_GRANTED
         else -> ContextCompat.checkSelfPermission(
-            appContext,
+            context,
             Manifest.permission.READ_EXTERNAL_STORAGE
         ) == PackageManager.PERMISSION_GRANTED
     }
