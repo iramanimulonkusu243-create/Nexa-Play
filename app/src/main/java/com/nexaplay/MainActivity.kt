@@ -104,7 +104,7 @@ private fun NexaPlayApp() {
     var videos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var selectedVideo by remember { mutableStateOf<VideoItem?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var hasPermission by remember { mutableStateOf(hasVideoPermission()) }
+    var hasPermission by remember { mutableStateOf(hasVideoPermission(context)) }
     var loading by remember { mutableStateOf(false) }
     val favorites = remember { mutableStateListOf<Long>() }
 
@@ -114,7 +114,7 @@ private fun NexaPlayApp() {
             return
         }
         loading = true
-        videos = loadDeviceVideos()
+        videos = loadDeviceVideos(context)
         loading = false
     }
 
@@ -442,15 +442,15 @@ private fun EmptyStateCard(title: String, subtitle: String) {
     }
 }
 
-private fun hasVideoPermission(): Boolean {
+private fun hasVideoPermission(context: android.content.Context): Boolean {
     val permission = when {
         Build.VERSION.SDK_INT >= 34 -> {
             ContextCompat.checkSelfPermission(
-                appContext,
+                context,
                 Manifest.permission.READ_MEDIA_VIDEO
             ) == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(
-                    appContext,
+                    context,
                     Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
                 ) == PackageManager.PERMISSION_GRANTED
         }
@@ -466,8 +466,6 @@ private fun hasVideoPermission(): Boolean {
     return permission
 }
 
-private lateinit var appContext: android.content.Context
-
 private fun requiredVideoPermissions(): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(
         Manifest.permission.READ_MEDIA_VIDEO,
@@ -477,8 +475,8 @@ private fun requiredVideoPermissions(): Array<String> = when {
     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 }
 
-private fun loadDeviceVideos(): List<VideoItem> {
-    val resolver = appContext.contentResolver
+private fun loadDeviceVideos(context: android.content.Context): List<VideoItem> {
+    val resolver = context.contentResolver
     val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
     val projection = arrayOf(
         MediaStore.Video.Media._ID,
