@@ -11,7 +11,7 @@
 - [x] Demande des permissions adaptées aux versions Android
 - [x] Recherche par nom de fichier
 - [x] Affichage de la durée et de la taille
-- [ ] Miniatures des vidéos
+- [x] Miniatures des vidéos avec solution de repli si elles ne sont pas disponibles
 - [ ] Tri et filtres complémentaires
 - [ ] Mieux gérer l'accès partiel aux médias Android 14+
 
@@ -19,14 +19,14 @@
 - [x] Intégration initiale Media3 / ExoPlayer
 - [x] Lecture et pause via les commandes du lecteur
 - [x] Barre de progression via les commandes du lecteur
-- [ ] Plein écran et orientation
+- [x] Mode plein écran avec bascule paysage
 - [ ] Gestes de luminosité et volume
 - [ ] Sous-titres et sélection des pistes audio
+- [ ] Reprise de lecture à la dernière position
 
 ## Étape 4 — Organisation
-- [x] Favoris en mémoire pendant la session
-- [ ] Sauvegarde persistante des favoris
-- [ ] Historique de lecture
+- [x] Favoris enregistrés durablement sur l'appareil
+- [x] Historique local des 50 dernières vidéos ouvertes
 - [ ] Reprise de lecture
 - [ ] Listes personnelles
 
