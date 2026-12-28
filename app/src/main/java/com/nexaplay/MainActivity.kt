@@ -1,17 +1,25 @@
 package com.nexaplay
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.ContentUris
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.util.Size
+import android.database.Cursor
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +39,9 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -38,7 +49,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,12 +64,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,11 +80,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import android.database.Cursor
-import android.widget.Toast
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -104,13 +117,37 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun NexaPlayApp() {
     val context = LocalContext.current
+    val preferences = remember {
+        context.getSharedPreferences("nexa_play_preferences", Context.MODE_PRIVATE)
+    }
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var videos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var selectedVideo by remember { mutableStateOf<VideoItem?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var hasPermission by remember { mutableStateOf(hasVideoPermission(context)) }
     var loading by remember { mutableStateOf(false) }
-    val favorites = remember { mutableStateListOf<Long>() }
+
+    // IDs are stored locally so these collections survive app restarts.
+    val favorites = remember {
+        mutableStateListOf<Long>().apply {
+            addAll(
+                preferences.getStringSet("favorite_video_ids", emptySet())
+                    .orEmpty()
+                    .mapNotNull { it.toLongOrNull() }
+            )
+        }
+    }
+    val historyIds = remember {
+        mutableStateListOf<Long>().apply {
+            addAll(
+                preferences.getString("history_video_ids", "")
+                    .orEmpty()
+                    .split(",")
+                    .mapNotNull { it.toLongOrNull() }
+                    .take(50)
+            )
+        }
+    }
     val scope = rememberCoroutineScope()
 
     fun refreshVideos() {
@@ -123,6 +160,22 @@ private fun NexaPlayApp() {
             videos = withContext(Dispatchers.IO) { loadDeviceVideos(context) }
             loading = false
         }
+    }
+
+    fun saveFavorites() {
+        preferences.edit()
+            .putStringSet("favorite_video_ids", favorites.map { it.toString() }.toSet())
+            .apply()
+    }
+
+    fun openVideo(video: VideoItem) {
+        historyIds.remove(video.id)
+        historyIds.add(0, video.id)
+        while (historyIds.size > 50) historyIds.removeAt(historyIds.lastIndex)
+        preferences.edit()
+            .putString("history_video_ids", historyIds.joinToString(","))
+            .apply()
+        selectedVideo = video
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -157,17 +210,21 @@ private fun NexaPlayApp() {
         return
     }
 
-    val filteredVideos = videos.filter { video ->
-        val matchesSearch = video.title.contains(searchQuery, ignoreCase = true)
-        val matchesTab = selectedTab != 2 || favorites.contains(video.id)
-        matchesSearch && matchesTab
+    val sourceVideos = when (selectedTab) {
+        2 -> videos.filter { favorites.contains(it.id) }
+        3 -> historyIds.mapNotNull { id -> videos.find { it.id == id } }
+        else -> videos
+    }
+    val filteredVideos = sourceVideos.filter { video ->
+        video.title.contains(searchQuery, ignoreCase = true)
     }
 
-    val tabs = listOf("Accueil", "Explorer", "Favoris", "Bibliothèque")
+    val tabs = listOf("Accueil", "Explorer", "Favoris", "Historique", "Bibliothèque")
     val icons = listOf(
         Icons.Default.Home,
         Icons.Default.Search,
         Icons.Default.Favorite,
+        Icons.Default.History,
         Icons.Default.Folder
     )
 
@@ -177,9 +234,12 @@ private fun NexaPlayApp() {
                 tabs.forEachIndexed { index, label ->
                     NavigationBarItem(
                         selected = selectedTab == index,
-                        onClick = { selectedTab = index },
+                        onClick = {
+                            selectedTab = index
+                            if (index != 1) searchQuery = ""
+                        },
                         icon = { Icon(icons[index], contentDescription = label) },
-                        label = { Text(label) }
+                        label = { Text(label, maxLines = 1) }
                     )
                 }
             }
@@ -206,6 +266,7 @@ private fun NexaPlayApp() {
                         0 -> "Vos vidéos,\nvotre univers."
                         1 -> "Explorer les vidéos"
                         2 -> "Vos favoris"
+                        3 -> "Votre historique"
                         else -> "Votre bibliothèque"
                     },
                     fontSize = 28.sp,
@@ -214,14 +275,22 @@ private fun NexaPlayApp() {
                 )
             }
 
-            if (selectedTab == 1) {
+            if (selectedTab == 1 || selectedTab == 2 || selectedTab == 3) {
                 item {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("Rechercher une vidéo") },
+                        label = {
+                            Text(
+                                when (selectedTab) {
+                                    2 -> "Rechercher dans les favoris"
+                                    3 -> "Rechercher dans l'historique"
+                                    else -> "Rechercher une vidéo"
+                                }
+                            )
+                        },
                         leadingIcon = {
                             Icon(Icons.Default.Search, contentDescription = null)
                         }
@@ -241,6 +310,7 @@ private fun NexaPlayApp() {
                                 0 -> "Sur votre appareil"
                                 1 -> "Résultats"
                                 2 -> "Vidéos enregistrées"
+                                3 -> "Vidéos regardées récemment"
                                 else -> "Tous vos fichiers vidéo"
                             },
                             style = MaterialTheme.typography.titleMedium,
@@ -248,7 +318,11 @@ private fun NexaPlayApp() {
                         )
                         Text(
                             text = if (hasPermission) {
-                                "${videos.size} vidéo(s) détectée(s)"
+                                when (selectedTab) {
+                                    2 -> "${filteredVideos.size} favori(s)"
+                                    3 -> "${filteredVideos.size} élément(s) dans l'historique"
+                                    else -> "${videos.size} vidéo(s) détectée(s)"
+                                }
                             } else {
                                 "Accès à la bibliothèque non autorisé"
                             },
@@ -280,13 +354,19 @@ private fun NexaPlayApp() {
             } else if (filteredVideos.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        title = if (selectedTab == 2) "Aucun favori pour le moment"
-                        else if (searchQuery.isNotBlank()) "Aucun résultat"
-                        else "Aucune vidéo trouvée",
-                        subtitle = if (videos.isEmpty()) {
-                            "Ajoutez des vidéos sur votre téléphone, puis actualisez la bibliothèque."
-                        } else {
-                            "Essayez un autre mot-clé ou choisissez une autre section."
+                        title = when {
+                            selectedTab == 2 -> "Aucun favori pour le moment"
+                            selectedTab == 3 -> "Aucune vidéo dans l'historique"
+                            searchQuery.isNotBlank() -> "Aucun résultat"
+                            else -> "Aucune vidéo trouvée"
+                        },
+                        subtitle = when {
+                            videos.isEmpty() ->
+                                "Ajoutez des vidéos sur votre téléphone, puis actualisez la bibliothèque."
+                            selectedTab == 3 ->
+                                "Les vidéos apparaîtront ici après leur première lecture."
+                            else ->
+                                "Essayez un autre mot-clé ou choisissez une autre section."
                         }
                     )
                 }
@@ -295,10 +375,11 @@ private fun NexaPlayApp() {
                     VideoRow(
                         video = video,
                         isFavorite = favorites.contains(video.id),
-                        onOpen = { selectedVideo = video },
+                        onOpen = { openVideo(video) },
                         onFavorite = {
                             if (favorites.contains(video.id)) favorites.remove(video.id)
                             else favorites.add(video.id)
+                            saveFavorites()
                         }
                     )
                 }
@@ -327,23 +408,10 @@ private fun VideoRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onOpen)
-                .padding(14.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                modifier = Modifier.size(58.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Default.PlayArrow,
-                        contentDescription = "Lire",
-                        modifier = Modifier.size(34.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-            }
+            VideoThumbnail(video = video)
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -375,8 +443,65 @@ private fun VideoRow(
 }
 
 @Composable
+private fun VideoThumbnail(video: VideoItem) {
+    val context = LocalContext.current
+    val thumbnail by produceState<Bitmap?>(initialValue = null, key1 = video.uri) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    context.contentResolver.loadThumbnail(
+                        video.uri,
+                        Size(320, 180),
+                        null
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaStore.Video.Thumbnails.getThumbnail(
+                        context.contentResolver,
+                        video.id,
+                        MediaStore.Video.Thumbnails.MINI_KIND,
+                        null
+                    )
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    if (thumbnail != null) {
+        Image(
+            bitmap = thumbnail!!.asImageBitmap(),
+            contentDescription = "Miniature de ${video.title}",
+            modifier = Modifier.size(width = 96.dp, height = 64.dp),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Surface(
+            modifier = Modifier.size(width = 96.dp, height = 64.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.primaryContainer
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Default.PlayArrow,
+                    contentDescription = "Lire",
+                    modifier = Modifier.size(34.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun VideoPlayerScreen(video: VideoItem, onBack: () -> Unit) {
     val context = LocalContext.current
+    val activity = context as? Activity
+    val originalOrientation = remember(activity) {
+        activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    var isFullscreen by rememberSaveable { mutableStateOf(false) }
     val player = remember(video.uri) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(video.uri))
@@ -385,49 +510,100 @@ private fun VideoPlayerScreen(video: VideoItem, onBack: () -> Unit) {
         }
     }
 
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    LaunchedEffect(isFullscreen, activity) {
+        if (isFullscreen) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            activity?.let {
+                WindowInsetsControllerCompat(it.window, it.window.decorView)
+                    .hide(WindowInsetsCompat.Type.systemBars())
+            }
+        } else {
+            activity?.requestedOrientation = originalOrientation
+            activity?.let {
+                WindowInsetsControllerCompat(it.window, it.window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Retour")
+    DisposableEffect(player, activity) {
+        onDispose {
+            player.release()
+            activity?.requestedOrientation = originalOrientation
+            activity?.let {
+                WindowInsetsControllerCompat(it.window, it.window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
             }
+        }
+    }
+
+    if (isFullscreen) {
+        Box(Modifier.fillMaxSize()) {
+            AndroidView(
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        this.player = player
+                        useController = true
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            IconButton(
+                onClick = { isFullscreen = false },
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+            ) {
+                Icon(
+                    Icons.Default.FullscreenExit,
+                    contentDescription = "Quitter le plein écran",
+                    tint = androidx.compose.ui.graphics.Color.White
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Retour")
+                }
+                Text(
+                    text = video.title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                IconButton(onClick = { isFullscreen = true }) {
+                    Icon(Icons.Default.Fullscreen, contentDescription = "Plein écran")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            AndroidView(
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        this.player = player
+                        useController = true
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(240.dp)
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "Lecture en cours",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
             Text(
                 text = video.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(Modifier.height(12.dp))
-        AndroidView(
-            factory = { viewContext ->
-                PlayerView(viewContext).apply {
-                    this.player = player
-                    useController = true
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(240.dp)
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "Lecture en cours",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = video.title,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -449,8 +625,8 @@ private fun EmptyStateCard(title: String, subtitle: String) {
     }
 }
 
-private fun hasVideoPermission(context: android.content.Context): Boolean {
-    val permission = when {
+private fun hasVideoPermission(context: Context): Boolean {
+    return when {
         Build.VERSION.SDK_INT >= 34 -> {
             ContextCompat.checkSelfPermission(
                 context,
@@ -470,7 +646,6 @@ private fun hasVideoPermission(context: android.content.Context): Boolean {
             Manifest.permission.READ_EXTERNAL_STORAGE
         ) == PackageManager.PERMISSION_GRANTED
     }
-    return permission
 }
 
 private fun requiredVideoPermissions(): Array<String> = when {
@@ -482,7 +657,7 @@ private fun requiredVideoPermissions(): Array<String> = when {
     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 }
 
-private fun loadDeviceVideos(context: android.content.Context): List<VideoItem> {
+private fun loadDeviceVideos(context: Context): List<VideoItem> {
     val resolver = context.contentResolver
     val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
     val projection = arrayOf(
@@ -535,12 +710,18 @@ private fun formatDuration(durationMs: Long): String {
     val hours = totalSeconds / 3600
     val minutes = (totalSeconds % 3600) / 60
     val seconds = totalSeconds % 60
-    return if (hours > 0) String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds)
-    else String.format(Locale.getDefault(), "%d:%02d", minutes, seconds)
+    return if (hours > 0) {
+        String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.getDefault(), "%d:%02d", minutes, seconds)
+    }
 }
 
 private fun formatSize(bytes: Long): String {
     val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1024) String.format(Locale.getDefault(), "%.1f Go", mb / 1024)
-    else String.format(Locale.getDefault(), "%.1f Mo", mb)
+    return if (mb >= 1024) {
+        String.format(Locale.getDefault(), "%.1f Go", mb / 1024)
+    } else {
+        String.format(Locale.getDefault(), "%.1f Mo", mb)
+    }
 }
