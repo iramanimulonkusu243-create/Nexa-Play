@@ -3,29 +3,35 @@
 ## Étape 1 — Socle Android
 - [x] Structure Gradle Kotlin
 - [x] Application Compose et navigation initiale
-- [ ] Vérification de compilation sur Android
+- [ ] Compilation Android confirmée par CI
 - [ ] Identité visuelle définitive
 
 ## Étape 2 — Bibliothèque locale
-- [ ] Accès aux vidéos avec les API Android adaptées
-- [ ] Autorisations et sélection des médias
-- [ ] Miniatures, durée, taille et tri
-- [ ] Recherche et filtres
+- [x] Lecture de la liste des vidéos avec MediaStore
+- [x] Demande des permissions adaptées aux versions Android
+- [x] Recherche par nom de fichier
+- [x] Affichage de la durée et de la taille
+- [ ] Miniatures des vidéos
+- [ ] Tri et filtres complémentaires
+- [ ] Mieux gérer l'accès partiel aux médias Android 14+
 
 ## Étape 3 — Lecture
-- [ ] Lecteur Media3 / ExoPlayer
-- [ ] Lecture, pause, progression et reprise
+- [x] Intégration initiale Media3 / ExoPlayer
+- [x] Lecture et pause via les commandes du lecteur
+- [x] Barre de progression via les commandes du lecteur
 - [ ] Plein écran et orientation
 - [ ] Gestes de luminosité et volume
-- [ ] Sous-titres et pistes audio lorsque disponibles
+- [ ] Sous-titres et sélection des pistes audio
 
 ## Étape 4 — Organisation
-- [ ] Favoris
-- [ ] Historique
+- [x] Favoris en mémoire pendant la session
+- [ ] Sauvegarde persistante des favoris
+- [ ] Historique de lecture
 - [ ] Reprise de lecture
 - [ ] Listes personnelles
 
 ## Étape 5 — Qualité
+- [x] Workflow GitHub Actions pour tests et compilation
 - [ ] Tests unitaires et UI
 - [ ] Accessibilité
 - [ ] Optimisation mémoire et batterie
