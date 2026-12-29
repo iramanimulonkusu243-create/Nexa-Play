@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -553,8 +554,9 @@ private fun CinematicHomeScreen(
     onSearch: () -> Unit,
     onCollection: () -> Unit,
     onProfile: () -> Unit
-) {
+ ) {
     var category by rememberSaveable { mutableStateOf("Découvrir") }
+    var showHeroInfo by rememberSaveable { mutableStateOf(false) }
     val shorts = videos.filter { isShortVideo(it) }
     val films = videos.filterNot { isShortVideo(it) }
     val history = historyIds.mapNotNull { id -> videos.firstOrNull { it.id == id } }
@@ -704,9 +706,9 @@ private fun CinematicHomeScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { onOpenVideo(hero) },
+                                    onClick = { showHeroInfo = true },
                                     modifier = Modifier.size(42.dp).background(Color.White.copy(alpha = 0.14f), CircleShape)
-                                ) { Icon(Icons.Default.Info, "Informations et lecture", tint = Color.White) }
+                                ) { Icon(Icons.Default.Info, "Informations sur la vidéo", tint = Color.White) }
                             }
                         }
                     }
@@ -810,6 +812,26 @@ private fun CinematicHomeScreen(
                 }
             }
         }
+    }
+    if (showHeroInfo && hero != null) {
+        AlertDialog(
+            onDismissRequest = { showHeroInfo = false },
+            title = { Text(hero.title) },
+            text = {
+                Text(
+                    "Durée : ${formatDuration(hero.durationMs)}\nTaille : ${formatSize(hero.sizeBytes)}\nFormat : ${if (isShortVideo(hero)) "Portrait · court" else "Vidéo classique"}\nDossier : ${folderLabel(hero.folderPath)}"
+                )
+            },
+            confirmButton = {
+                Button(onClick = { showHeroInfo = false; onOpenVideo(hero) }) { Text("Lire") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showHeroInfo = false }) { Text("Fermer") }
+            },
+            containerColor = PanelColor,
+            titleContentColor = Color.White,
+            textContentColor = MutedText
+        )
     }
 }
 
@@ -1460,7 +1482,7 @@ private fun MoreScreen(
     onRefresh: () -> Unit
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Text("Plus", Modifier.padding(top = 18.dp, bottom = 18.dp), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("Profil", Modifier.padding(top = 18.dp, bottom = 18.dp), fontSize = 28.sp, fontWeight = FontWeight.Bold)
         MoreAction(Icons.Default.Favorite, "Mes favoris", "$favoriteCount vidéo(s)", onFavorites)
         MoreAction(Icons.Default.History, "Historique", "$historyCount vidéo(s)", onHistory)
         MoreAction(Icons.Default.Folder, "Par dossiers", "$videoCount vidéo(s) sur l'appareil", onFolders)
