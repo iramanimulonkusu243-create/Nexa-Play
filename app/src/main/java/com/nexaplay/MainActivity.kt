@@ -196,6 +196,7 @@ private fun NexaPlayApp() {
     var selectedAudio by remember { mutableStateOf<AudioItem?>(null) }
     var playerExpanded by rememberSaveable { mutableStateOf(false) }
     var hasVideoPermission by remember { mutableStateOf(hasVideoPermission(context)) }
+    var hasFullVideoPermission by remember { mutableStateOf(hasFullVideoPermission(context)) }
     var hasAudioPermission by remember { mutableStateOf(hasAudioPermission(context)) }
     var videoLoading by remember { mutableStateOf(false) }
     var audioLoading by remember { mutableStateOf(false) }
@@ -346,6 +347,7 @@ private fun NexaPlayApp() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         hasVideoPermission = hasVideoPermission(context)
+        hasFullVideoPermission = hasFullVideoPermission(context)
         if (hasVideoPermission) refreshVideos()
         else Toast.makeText(context, "Autorise l'accès aux vidéos pour afficher ta bibliothèque.", Toast.LENGTH_LONG).show()
     }
@@ -359,6 +361,7 @@ private fun NexaPlayApp() {
 
     LaunchedEffect(Unit) {
         hasVideoPermission = hasVideoPermission(context)
+        hasFullVideoPermission = hasFullVideoPermission(context)
         if (hasVideoPermission) refreshVideos()
     }
     LaunchedEffect(selectedTab) {
@@ -404,6 +407,7 @@ private fun NexaPlayApp() {
                 currentVideoId = selectedVideo?.id,
                 loading = videoLoading,
                 hasPermission = hasVideoPermission,
+                limitedAccess = hasVideoPermission && !hasFullVideoPermission,
                 selectedFilter = selectedFilter,
                 selectedList = selectedList,
                 gridMode = gridMode,
@@ -497,6 +501,7 @@ private fun VideoLibraryScreen(
     currentVideoId: Long?,
     loading: Boolean,
     hasPermission: Boolean,
+    limitedAccess: Boolean,
     selectedFilter: String,
     selectedList: String,
     gridMode: Boolean,
@@ -591,6 +596,18 @@ private fun VideoLibraryScreen(
                 }
             }
         } else {
+            if (limitedAccess) {
+                item {
+                    EmptyStateCard(
+                        title = "Accès limité aux vidéos",
+                        subtitle = "Android autorise Nexa Play à voir uniquement les vidéos que tu as sélectionnées. Appuie ici pour modifier l'accès et autoriser toutes tes vidéos."
+                    )
+                    Button(onClick = onRequestPermission, modifier = Modifier.fillMaxWidth()) {
+                        Text("Gérer l'accès aux vidéos")
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
             when (selectedFilter) {
                 "Listes" -> {
                     item {
@@ -675,7 +692,8 @@ private fun VideoLibraryScreen(
                     if (shortVideos.isEmpty()) {
                         item {
                             Text(
-                                if (videos.isEmpty()) "Aucune vidéo trouvée sur cet appareil."
+                                if (videos.isEmpty() && limitedAccess) "Aucune vidéo n'a encore été sélectionnée pour Nexa Play."
+                                else if (videos.isEmpty()) "Aucune vidéo trouvée sur cet appareil."
                                 else "Aucun court métrage de six minutes ou moins.",
                                 color = MutedText
                             )
@@ -1354,14 +1372,25 @@ private fun EmptyStateCard(title: String, subtitle: String) {
 private fun isShortVideo(video: VideoItem): Boolean =
     video.durationMs in 1..SHORT_VIDEO_LIMIT_MS
 
-private fun hasVideoPermission(context: Context): Boolean = when {
-    Build.VERSION.SDK_INT >= 34 ->
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+private fun hasVideoPermission(context: Context): Boolean =
+    hasFullVideoPermission(context) ||
+        (Build.VERSION.SDK_INT >= 34 &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            ) == PackageManager.PERMISSION_GRANTED)
+
+private fun hasFullVideoPermission(context: Context): Boolean = when {
     Build.VERSION.SDK_INT >= 33 ->
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_MEDIA_VIDEO
+        ) == PackageManager.PERMISSION_GRANTED
     else ->
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
 }
 
 private fun requiredVideoPermissions(): Array<String> = when {
