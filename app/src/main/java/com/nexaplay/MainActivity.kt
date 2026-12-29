@@ -661,7 +661,7 @@ private fun VideoLibraryScreen(
                                 DateHeading(video.dateAddedSeconds)
                             }
                             VideoListItem(
-                                video, favoriteIds.contains(video.id), onOpenVideo,
+                                video, favoriteIds.contains(video.id), video.id == currentVideoId, onOpenVideo,
                                 onToggleFavorite, onShareVideo
                             )
                         }
@@ -723,7 +723,7 @@ private fun VideoLibraryScreen(
                                 DateHeading(video.dateAddedSeconds)
                             }
                             VideoListItem(
-                                video, favoriteIds.contains(video.id), onOpenVideo,
+                                video, favoriteIds.contains(video.id), video.id == currentVideoId, onOpenVideo,
                                 onToggleFavorite, onShareVideo
                             )
                         }
