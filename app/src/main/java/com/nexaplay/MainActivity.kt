@@ -587,7 +587,7 @@ private fun CinematicHomeScreen(
         "Films" -> films.firstOrNull()
         "Courtes" -> shorts.firstOrNull()
         "Ma collection" -> videos.firstOrNull { favoriteIds.contains(it.id) }
-        else -> videos.firstOrNull()
+        else -> films.firstOrNull() ?: shorts.firstOrNull()
     }
 
     LazyColumn(
@@ -750,7 +750,7 @@ private fun CinematicHomeScreen(
                 "Films" -> films
                 "Courtes" -> shorts
                 "Ma collection" -> videos.filter { favoriteIds.contains(it.id) }
-                else -> videos
+                else -> films
             }
             if (featured.isNotEmpty()) {
                 item {
