@@ -227,7 +227,19 @@ private fun NexaPlayApp() {
         }
     }
     val player = remember(context) { ExoPlayer.Builder(context).build() }
+    var playerIsPlaying by remember { mutableStateOf(false) }
+    var playerPositionMs by remember { mutableStateOf(0L) }
+    var playerDurationMs by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(player) {
+        while (true) {
+            playerIsPlaying = player.isPlaying
+            playerPositionMs = player.currentPosition.coerceAtLeast(0L)
+            playerDurationMs = player.duration.takeIf { it > 0L } ?: 0L
+            delay(400)
+        }
+    }
 
     fun refreshVideos() {
         if (!hasVideoPermission(context)) {
@@ -427,7 +439,7 @@ private fun NexaPlayApp() {
                 loading = audioLoading,
                 hasPermission = hasAudioPermission,
                 selectedAudio = selectedAudio,
-                isPlaying = player.isPlaying,
+                isPlaying = playerIsPlaying,
                 onRequestPermission = { audioPermissionLauncher.launch(requiredAudioPermissions()) },
                 onRefresh = { refreshAudio() },
                 onOpenAudio = { openAudio(it) },
@@ -465,7 +477,8 @@ private fun NexaPlayApp() {
                 title = selectedVideo?.title ?: selectedAudio?.title.orEmpty(),
                 subtitle = if (selectedAudio != null) selectedAudio!!.artist else selectedVideo?.let { formatDuration(it.durationMs) }.orEmpty(),
                 thumbnailVideo = selectedVideo,
-                player = player,
+                isPlaying = playerIsPlaying,
+                progress = if (playerDurationMs > 0L) (playerPositionMs.toFloat() / playerDurationMs.toFloat()).coerceIn(0f, 1f) else 0f,
                 onExpand = { if (selectedVideo != null) playerExpanded = true else selectedTab = 1 },
                 onPlayPause = { if (player.isPlaying) player.pause() else player.play() },
                 onQueue = { if (selectedVideo != null) playerExpanded = true else selectedTab = 1 }
@@ -1102,7 +1115,8 @@ private fun MiniPlayer(
     title: String,
     subtitle: String,
     thumbnailVideo: VideoItem?,
-    player: ExoPlayer,
+    isPlaying: Boolean,
+    progress: Float,
     onExpand: () -> Unit,
     onPlayPause: () -> Unit,
     onQueue: () -> Unit
@@ -1127,7 +1141,7 @@ private fun MiniPlayer(
                 if (subtitle.isNotBlank()) Text(subtitle, fontSize = 10.sp, color = MutedText, maxLines = 1)
             }
             IconButton(onClick = onPlayPause) {
-                Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Lecture ou pause", tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Lecture ou pause", tint = Color.White, modifier = Modifier.size(28.dp))
             }
             IconButton(onClick = onQueue) {
                 Icon(Icons.Default.List, "Ouvrir la lecture", tint = Color.White, modifier = Modifier.size(27.dp))
