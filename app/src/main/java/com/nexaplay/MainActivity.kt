@@ -1777,8 +1777,11 @@ private fun EmptyStateCard(title: String, subtitle: String) {
     }
 }
 
+internal fun isShortVideoFormat(durationMs: Long, width: Int, height: Int): Boolean =
+    durationMs in 1..SHORT_VIDEO_LIMIT_MS && width > 0 && height > width
+
 private fun isShortVideo(video: VideoItem): Boolean =
-    video.durationMs in 1..SHORT_VIDEO_LIMIT_MS && video.width > 0 && video.height > video.width
+    isShortVideoFormat(video.durationMs, video.width, video.height)
 
 private fun hasVideoPermission(context: Context): Boolean =
     hasFullVideoPermission(context) ||
