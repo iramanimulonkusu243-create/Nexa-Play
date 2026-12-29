@@ -308,9 +308,11 @@ private fun NexaPlayApp() {
                 .setTitle(safeName)
                 .setDescription("Téléchargement demandé depuis Nexa Play")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(false)
-                .setDestinationInExternalFilesDir(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                request.setAllowedOverMetered(true)
+                request.setAllowedOverRoaming(false)
+            }
+            request.setDestinationInExternalFilesDir(
                     context,
                     Environment.DIRECTORY_MOVIES,
                     "NexaPlay_\${System.currentTimeMillis()}_$safeName"
@@ -460,7 +462,7 @@ private fun NexaPlayApp() {
                 subtitle = if (selectedAudio != null) selectedAudio!!.artist else selectedVideo?.let { formatDuration(it.durationMs) }.orEmpty(),
                 thumbnailVideo = selectedVideo,
                 player = player,
-                onExpand = { if (selectedVideo != null) playerExpanded = true },
+                onExpand = { if (selectedVideo != null) playerExpanded = true else selectedTab = 1 },
                 onPlayPause = { if (player.isPlaying) player.pause() else player.play() },
                 onQueue = { if (selectedVideo != null) playerExpanded = true else selectedTab = 1 }
             )
@@ -760,8 +762,6 @@ private fun FilterPill(
 private fun SectionTitle(title: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = SoftWhite)
-        Spacer(Modifier.weight(1f))
-        Text("›", fontSize = 29.sp, color = MutedText)
     }
 }
 
@@ -1064,7 +1064,6 @@ private fun MoreScreen(
         MoreAction(Icons.Default.History, "Historique", "$historyCount vidéo(s)", onHistory)
         MoreAction(Icons.Default.Folder, "Par dossiers", "$videoCount vidéo(s) sur l'appareil", onFolders)
         MoreAction(Icons.Default.Refresh, "Actualiser la bibliothèque", "Rechercher les nouveaux fichiers", onRefresh)
-        MoreAction(Icons.Default.Info, "À propos de Nexa Play", "Lecteur vidéo local", {})
     }
 }
 
