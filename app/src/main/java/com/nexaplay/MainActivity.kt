@@ -1148,7 +1148,7 @@ private fun MiniPlayer(
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(2.dp).background(Color(0xFF3A3A3A))) {
-            Box(Modifier.fillMaxWidth(0.42f).height(2.dp).background(Accent))
+            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(2.dp).background(Color.White))
         }
     }
 }
