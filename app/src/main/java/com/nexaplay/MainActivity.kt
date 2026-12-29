@@ -8,12 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -38,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -387,6 +391,17 @@ private fun NexaPlayApp() {
         hasFullVideoPermission = hasFullVideoPermission(context)
         if (hasVideoPermission) refreshVideos()
     }
+    DisposableEffect(context) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                refreshVideos()
+            }
+        }
+        context.contentResolver.registerContentObserver(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer
+        )
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+    }
     LaunchedEffect(selectedTab, profileSection) {
         if (selectedTab == 4 && profileSection == "music") {
             hasAudioPermission = hasAudioPermission(context)
@@ -522,9 +537,15 @@ private fun NexaPlayApp() {
                 thumbnailVideo = selectedVideo,
                 isPlaying = playerIsPlaying,
                 progress = if (playerDurationMs > 0L) (playerPositionMs.toFloat() / playerDurationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                onExpand = { if (selectedVideo != null) playerExpanded = true else selectedTab = 1 },
+                onExpand = {
+                    if (selectedVideo != null) playerExpanded = true
+                    else { profileSection = "music"; selectedTab = 4 }
+                },
                 onPlayPause = { if (player.isPlaying) player.pause() else player.play() },
-                onQueue = { if (selectedVideo != null) playerExpanded = true else selectedTab = 1 }
+                onQueue = {
+                    if (selectedVideo != null) playerExpanded = true
+                    else { profileSection = "music"; selectedTab = 4 }
+                }
             )
         }
 
@@ -1312,7 +1333,12 @@ private fun VideoThumbnail(video: VideoItem, modifier: Modifier = Modifier.size(
         value = withContext(Dispatchers.IO) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    context.contentResolver.loadThumbnail(video.uri, android.util.Size(480, 270), null)
+                    val portrait = video.height > video.width
+                    context.contentResolver.loadThumbnail(
+                        video.uri,
+                        if (portrait) android.util.Size(270, 480) else android.util.Size(480, 270),
+                        null
+                    )
                 } else {
                     @Suppress("DEPRECATION")
                     MediaStore.Video.Thumbnails.getThumbnail(
