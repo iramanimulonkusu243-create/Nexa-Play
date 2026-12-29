@@ -552,6 +552,291 @@ private fun NexaPlayApp() {
 }
 
 @Composable
+private fun CinematicHomeScreen(
+    modifier: Modifier,
+    videos: List<VideoItem>,
+    historyIds: List<Long>,
+    favoriteIds: List<Long>,
+    resumePositions: Map<Long, Long>,
+    loading: Boolean,
+    hasPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenVideo: (VideoItem) -> Unit,
+    onToggleFavorite: (VideoItem) -> Unit,
+    onSearch: () -> Unit,
+    onCollection: () -> Unit,
+    onProfile: () -> Unit
+) {
+    var category by rememberSaveable { mutableStateOf("Découvrir") }
+    val shorts = videos.filter { isShortVideo(it) }
+    val films = videos.filterNot { isShortVideo(it) }
+    val history = historyIds.mapNotNull { id -> videos.firstOrNull { it.id == id } }
+    val hero = when (category) {
+        "Films" -> films.firstOrNull()
+        "Courtes" -> shorts.firstOrNull()
+        "Ma collection" -> videos.firstOrNull { favoriteIds.contains(it.id) }
+        else -> videos.firstOrNull()
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().height(58.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("NEXA", fontSize = 29.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.5).sp)
+                Text("PLAY", fontSize = 25.sp, fontWeight = FontWeight.Light, letterSpacing = (-1.2).sp)
+                Spacer(Modifier.weight(1f))
+                HeaderAction(Icons.Default.Search, "Rechercher", onClick = onSearch)
+                HeaderAction(Icons.Default.Favorite, "Ma collection", onClick = onCollection)
+                HeaderAction(Icons.Default.Settings, "Profil", onClick = onProfile)
+            }
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                listOf("Découvrir", "Films", "Courtes", "Ma collection").forEach { label ->
+                    val active = category == label
+                    Surface(
+                        modifier = Modifier.clip(CircleShape).clickable {
+                            if (label == "Ma collection") onCollection() else category = label
+                        },
+                        color = if (active) Accent else Color(0xFF1A1A1D),
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            label,
+                            Modifier.padding(horizontal = 17.dp, vertical = 11.dp),
+                            color = if (active) Color.White else Color(0xFFCACACA),
+                            fontSize = 13.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!hasPermission) {
+            item {
+                EmptyStateCard(
+                    "Votre cinéma commence ici",
+                    "Autorise l'accès aux vidéos pour découvrir les contenus enregistrés sur ton téléphone."
+                )
+                Button(onClick = onRequestPermission, modifier = Modifier.fillMaxWidth()) {
+                    Text("Autoriser l'accès aux vidéos")
+                }
+            }
+        } else if (loading) {
+            item {
+                Box(Modifier.fillMaxWidth().height(270.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Accent)
+                }
+            }
+        } else if (videos.isEmpty()) {
+            item {
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 10.dp).height(350.dp)
+                        .clip(RoundedCornerShape(24.dp)).background(Color(0xFF151518)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        Modifier.padding(26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.VideoLibrary, null, tint = Accent, modifier = Modifier.size(48.dp))
+                        Text("Votre espace cinéma", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Aucune vidéo disponible pour le moment. Ajoute des vidéos sur ton téléphone ou actualise ta bibliothèque.",
+                            color = MutedText, fontSize = 14.sp, lineHeight = 20.sp
+                        )
+                        Button(onClick = onRefresh) { Icon(Icons.Default.Refresh, null); Text("  Actualiser") }
+                    }
+                }
+            }
+        } else {
+            if (hero != null) {
+                item {
+                    Box(
+                        Modifier.fillMaxWidth().height(350.dp)
+                            .clip(RoundedCornerShape(25.dp))
+                            .background(Color(0xFF202024))
+                    ) {
+                        VideoThumbnail(hero, Modifier.fillMaxSize())
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = 0.02f),
+                                    0.36f to Color.Black.copy(alpha = 0.12f),
+                                    1f to Color(0xFF080808).copy(alpha = 0.98f)
+                                )
+                            )
+                        )
+                        Column(
+                            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Surface(color = Accent, shape = RoundedCornerShape(5.dp)) {
+                                Text(
+                                    "À LA UNE",
+                                    Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.1.sp
+                                )
+                            }
+                            Text(
+                                hero.title,
+                                color = Color.White, fontSize = 25.sp, lineHeight = 29.sp,
+                                fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${if (isShortVideo(hero)) "Format court" else "Dans votre bibliothèque"}  •  ${formatDuration(hero.durationMs)}",
+                                color = Color(0xFFD0D0D0), fontSize = 12.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Button(
+                                    onClick = { onOpenVideo(hero) },
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Accent),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, null); Text("  Lecture")
+                                }
+                                IconButton(
+                                    onClick = { onToggleFavorite(hero) },
+                                    modifier = Modifier.size(42.dp).background(Color.White.copy(alpha = 0.14f), CircleShape)
+                                ) {
+                                    Icon(
+                                        if (favoriteIds.contains(hero.id)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                        "Ajouter à ma collection", tint = Color.White
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onOpenVideo(hero) },
+                                    modifier = Modifier.size(42.dp).background(Color.White.copy(alpha = 0.14f), CircleShape)
+                                ) { Icon(Icons.Default.Info, "Informations et lecture", tint = Color.White) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(27.dp))
+                }
+            }
+
+            val featured = when (category) {
+                "Films" -> films
+                "Courtes" -> shorts
+                "Ma collection" -> videos.filter { favoriteIds.contains(it.id) }
+                else -> videos
+            }
+            if (featured.isNotEmpty()) {
+                item {
+                    HomeSectionHeading(if (category == "Ma collection") "Votre collection" else "Sélection exclusive", featured.size)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 13.dp, bottom = 25.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        featured.take(12).forEach { video ->
+                            Column(Modifier.width(174.dp).clickable { onOpenVideo(video) }) {
+                                Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(14.dp))) {
+                                    VideoThumbnail(video, Modifier.fillMaxSize())
+                                    Surface(
+                                        Modifier.align(Alignment.BottomStart).padding(7.dp),
+                                        color = Color.Black.copy(alpha = 0.72f), shape = RoundedCornerShape(4.dp)
+                                    ) {
+                                        Text(formatDuration(video.durationMs), Modifier.padding(horizontal = 6.dp, vertical = 3.dp), color = Color.White, fontSize = 10.sp)
+                                    }
+                                }
+                                Text(video.title, Modifier.padding(top = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(if (isShortVideo(video)) "Format court" else formatSize(video.sizeBytes), color = MutedText, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            } else if (category != "Découvrir") {
+                item {
+                    EmptyStateCard(
+                        if (category == "Courtes") "Aucun format court" else if (category == "Films") "Aucun film disponible" else "Votre collection est vide",
+                        "Les vidéos correspondantes apparaîtront ici dès qu'elles seront disponibles."
+                    )
+                }
+            }
+
+            if (shorts.isNotEmpty() && category != "Courtes" && category != "Ma collection") {
+                item {
+                    HomeSectionHeading("Formats courts", shorts.size)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 13.dp, bottom = 25.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp)
+                    ) {
+                        shorts.take(12).forEach { video ->
+                            Column(Modifier.width(116.dp).clickable { onOpenVideo(video) }) {
+                                Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
+                                    VideoThumbnail(video, Modifier.fillMaxSize())
+                                    Box(Modifier.fillMaxWidth().height(65.dp).align(Alignment.BottomCenter).background(
+                                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))
+                                    ))
+                                    Text(formatDuration(video.durationMs), Modifier.align(Alignment.BottomStart).padding(9.dp), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(video.title, Modifier.padding(top = 7.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (history.isNotEmpty()) {
+                item {
+                    HomeSectionHeading("Votre bibliothèque", history.size)
+                    Text("Reprendre la lecture", Modifier.padding(top = 5.dp), color = MutedText, fontSize = 12.sp)
+                    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        history.take(5).forEach { video ->
+                            val position = resumePositions[video.id]
+                                ?: 0L
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                                    .background(Color(0xFF151518)).clickable { onOpenVideo(video) }
+                                    .padding(9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                VideoThumbnail(video, Modifier.size(112.dp, 70.dp).clip(RoundedCornerShape(9.dp)))
+                                Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(
+                                        if (position > 0L) "Reprendre à ${formatDuration(position)}" else "Récemment consultée",
+                                        color = MutedText, fontSize = 11.sp
+                                    )
+                                    val progress = if (video.durationMs > 0L) (position.toFloat() / video.durationMs).coerceIn(0f, 1f) else 0f
+                                    Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFF3B3B3B))) {
+                                        Box(Modifier.fillMaxWidth(progress).height(3.dp).background(Accent))
+                                    }
+                                }
+                                Icon(Icons.Default.PlayArrow, "Reprendre la lecture", tint = Accent)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSectionHeading(title: String, count: Int) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Spacer(Modifier.weight(1f))
+        Text(count.toString(), color = MutedText, fontSize = 12.sp)
+    }
+}
+
+@Composable
 private fun VideoLibraryScreen(
     modifier: Modifier,
     videos: List<VideoItem>,
