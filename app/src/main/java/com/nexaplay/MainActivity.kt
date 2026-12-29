@@ -746,11 +746,11 @@ private fun CinematicHomeScreen(
             if (featured.isNotEmpty()) {
                 item {
                     HomeSectionHeading(if (category == "Ma collection") "Votre collection" else "Sélection exclusive", featured.size)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 13.dp, bottom = 25.dp),
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 25.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        featured.take(12).forEach { video ->
+                        items(featured.take(12), key = { "featured-${it.id}" }) { video ->
                             Column(Modifier.width(174.dp).clickable { onOpenVideo(video) }) {
                                 Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(14.dp))) {
                                     VideoThumbnail(video, Modifier.fillMaxSize())
@@ -779,11 +779,11 @@ private fun CinematicHomeScreen(
             if (shorts.isNotEmpty() && category != "Courtes" && category != "Ma collection") {
                 item {
                     HomeSectionHeading("Formats courts", shorts.size)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 13.dp, bottom = 25.dp),
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 25.dp),
                         horizontalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
-                        shorts.take(12).forEach { video ->
+                        items(shorts.take(12), key = { "short-${it.id}" }) { video ->
                             Column(Modifier.width(116.dp).clickable { onOpenVideo(video) }) {
                                 Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
                                     VideoThumbnail(video, Modifier.fillMaxSize())
