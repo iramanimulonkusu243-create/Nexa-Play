@@ -97,6 +97,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -135,7 +136,9 @@ data class VideoItem(
     val sizeBytes: Long,
     val dateAddedSeconds: Long,
     val folderPath: String,
-    val uri: Uri
+    val uri: Uri,
+    val width: Int,
+    val height: Int
 )
 
 data class AudioItem(
@@ -231,6 +234,7 @@ private fun NexaPlayApp() {
     var playerIsPlaying by remember { mutableStateOf(false) }
     var playerPositionMs by remember { mutableStateOf(0L) }
     var playerDurationMs by remember { mutableStateOf(0L) }
+    val resumePositions = remember { mutableStateMapOf<Long, Long>() }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(player) {
@@ -238,7 +242,14 @@ private fun NexaPlayApp() {
             playerIsPlaying = player.isPlaying
             playerPositionMs = player.currentPosition.coerceAtLeast(0L)
             playerDurationMs = player.duration.takeIf { it > 0L } ?: 0L
-            delay(400)
+            selectedVideo?.let { video ->
+                val duration = player.duration
+                val position = player.currentPosition.coerceAtLeast(0L)
+                val savedPosition = if (duration > 0L && position >= duration - 2_000L) 0L else position
+                resumePositions[video.id] = savedPosition
+                preferences.edit().putLong("playback_position_${video.id}", savedPosition).apply()
+            }
+            delay(1_500)
         }
     }
 
@@ -291,6 +302,9 @@ private fun NexaPlayApp() {
         selectedAudio = null
         player.setMediaItem(MediaItem.fromUri(video.uri))
         player.prepare()
+        val resumeAt = preferences.getLong("playback_position_${video.id}", 0L)
+        if (resumeAt > 0L && resumeAt < video.durationMs - 2_000L) player.seekTo(resumeAt)
+        else preferences.edit().remove("playback_position_${video.id}").apply()
         player.playWhenReady = true
         playerExpanded = expand
     }
@@ -401,7 +415,25 @@ private fun NexaPlayApp() {
 
     Column(Modifier.fillMaxSize().background(AppBackground)) {
         when (selectedTab) {
-            0 -> VideoLibraryScreen(
+            0 -> CinematicHomeScreen(
+                modifier = Modifier.weight(1f),
+                videos = videos,
+                historyIds = historyIds,
+                favoriteIds = favoriteIds,
+                resumePositions = resumePositions,
+                loading = videoLoading,
+                hasPermission = hasVideoPermission,
+                onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
+                onRefresh = { refreshVideos() },
+                onOpenVideo = { openVideo(it) },
+                onToggleFavorite = { video ->
+                    if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id) else favoriteIds.add(video.id)
+                    saveFavorites()
+                },
+                onSearch = { selectedTab = 1; searchOpen = true },
+                onCollection = { selectedTab = 3 }
+            )
+            1 -> VideoLibraryScreen(
                 modifier = Modifier.weight(1f),
                 videos = videos,
                 currentVideoId = selectedVideo?.id,
@@ -452,14 +484,35 @@ private fun NexaPlayApp() {
                     if (player.isPlaying) player.pause() else player.play()
                 }
             )
-            2 -> DownloadScreen(
+            3 -> VideoLibraryScreen(
                 modifier = Modifier.weight(1f),
-                url = downloadUrl,
-                onUrlChange = { downloadUrl = it },
-                downloads = downloadItems,
-                onDownload = { addDownload() },
-                onRefresh = { refreshDownloads() },
-                onOpenDownload = { item -> openDownloadedFile(context, item.id) }
+                videos = videos,
+                currentVideoId = selectedVideo?.id,
+                loading = videoLoading,
+                hasPermission = hasVideoPermission,
+                limitedAccess = hasVideoPermission && !hasFullVideoPermission,
+                selectedFilter = "Listes",
+                selectedList = selectedList,
+                gridMode = false,
+                searchOpen = false,
+                searchQuery = "",
+                favoriteIds = favoriteIds,
+                historyIds = historyIds,
+                onSearchQueryChange = {},
+                onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
+                onRefresh = { refreshVideos() },
+                onFilterChange = {},
+                onSelectList = { selectedList = it },
+                onToggleGrid = {},
+                onToggleSearch = {},
+                onOpenHistory = { selectedList = "Historique" },
+                onOpenMusic = { selectedTab = 2 },
+                onOpenVideo = { openVideo(it) },
+                onToggleFavorite = { video ->
+                    if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id) else favoriteIds.add(video.id)
+                    saveFavorites()
+                },
+                onShareVideo = { shareVideo(context, it) }
             )
             else -> MoreScreen(
                 modifier = Modifier.weight(1f),
@@ -468,7 +521,9 @@ private fun NexaPlayApp() {
                 historyCount = historyIds.size,
                 onFavorites = { selectedTab = 0; selectedFilter = "Listes"; selectedList = "Favoris" },
                 onHistory = { selectedTab = 0; selectedFilter = "Listes"; selectedList = "Historique" },
-                onFolders = { selectedTab = 0; selectedFilter = "Dossiers" },
+                onFolders = { selectedTab = 1; selectedFilter = "Dossiers" },
+                onMusic = { selectedTab = 2 },
+                onDownloads = { selectedTab = 1; refreshDownloads() },
                 onRefresh = {
                     refreshVideos()
                     if (hasAudioPermission) refreshAudio()
@@ -490,7 +545,9 @@ private fun NexaPlayApp() {
             )
         }
 
-        BottomNavigation(selectedTab = selectedTab, onSelect = { selectedTab = it })
+        BottomNavigation(selectedTab = selectedTab, onSelect = {
+            if (it == 2 && selectedVideo != null) playerExpanded = true else selectedTab = it
+        })
     }
 }
 
@@ -1099,6 +1156,8 @@ private fun MoreScreen(
     onFavorites: () -> Unit,
     onHistory: () -> Unit,
     onFolders: () -> Unit,
+    onMusic: () -> Unit,
+    onDownloads: () -> Unit,
     onRefresh: () -> Unit
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -1106,6 +1165,8 @@ private fun MoreScreen(
         MoreAction(Icons.Default.Favorite, "Mes favoris", "$favoriteCount vidéo(s)", onFavorites)
         MoreAction(Icons.Default.History, "Historique", "$historyCount vidéo(s)", onHistory)
         MoreAction(Icons.Default.Folder, "Par dossiers", "$videoCount vidéo(s) sur l'appareil", onFolders)
+        MoreAction(Icons.Default.MusicNote, "Ma musique", "Parcourir les fichiers audio", onMusic)
+        MoreAction(Icons.Default.Download, "Mes téléchargements", "Gérer les téléchargements", onDownloads)
         MoreAction(Icons.Default.Refresh, "Actualiser la bibliothèque", "Rechercher les nouveaux fichiers", onRefresh)
     }
 }
@@ -1177,9 +1238,9 @@ private fun MiniPlayer(
 
 @Composable
 private fun BottomNavigation(selectedTab: Int, onSelect: (Int) -> Unit) {
-    NavigationBar(containerColor = Color(0xFF171717), contentColor = Color.White) {
-        val labels = listOf("Vidéos", "Musique", "Télécharger", "Plus")
-        val icons = listOf(Icons.Default.PlayArrow, Icons.Default.MusicNote, Icons.Default.Download, Icons.Default.GridView)
+    NavigationBar(containerColor = Color(0xFF101012), contentColor = Color.White) {
+        val labels = listOf("Accueil", "Explorer", "Lecture", "Collection", "Profil")
+        val icons = listOf(Icons.Default.PlayArrow, Icons.Default.Search, Icons.Default.VideoLibrary, Icons.Default.Favorite, Icons.Default.Settings)
         labels.forEachIndexed { index, label ->
             NavigationBarItem(
                 selected = selectedTab == index,
@@ -1370,7 +1431,7 @@ private fun EmptyStateCard(title: String, subtitle: String) {
 }
 
 private fun isShortVideo(video: VideoItem): Boolean =
-    video.durationMs in 1..SHORT_VIDEO_LIMIT_MS
+    video.durationMs in 1..SHORT_VIDEO_LIMIT_MS && video.width > 0 && video.height > video.width
 
 private fun hasVideoPermission(context: Context): Boolean =
     hasFullVideoPermission(context) ||
@@ -1423,7 +1484,9 @@ private fun loadDeviceVideos(context: Context): List<VideoItem> {
         MediaStore.Video.Media.DISPLAY_NAME,
         MediaStore.Video.Media.DURATION,
         MediaStore.Video.Media.SIZE,
-        MediaStore.Video.Media.DATE_ADDED
+        MediaStore.Video.Media.DATE_ADDED,
+        MediaStore.Video.Media.WIDTH,
+        MediaStore.Video.Media.HEIGHT
     )
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         projection.add(MediaStore.MediaColumns.RELATIVE_PATH)
@@ -1442,6 +1505,8 @@ private fun loadDeviceVideos(context: Context): List<VideoItem> {
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
             val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+            val widthColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
+            val heightColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
             val folderColumn = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
@@ -1453,7 +1518,9 @@ private fun loadDeviceVideos(context: Context): List<VideoItem> {
                         sizeBytes = cursor.getLong(sizeColumn),
                         dateAddedSeconds = cursor.getLong(dateColumn),
                         folderPath = if (folderColumn >= 0) cursor.getString(folderColumn).orEmpty() else "",
-                        uri = ContentUris.withAppendedId(collection, id)
+                        uri = ContentUris.withAppendedId(collection, id),
+                        width = cursor.getInt(widthColumn),
+                        height = cursor.getInt(heightColumn)
                     )
                 )
             }
