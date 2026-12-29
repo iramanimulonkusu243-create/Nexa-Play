@@ -8,12 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -38,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +53,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
@@ -67,6 +72,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -88,6 +94,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -97,6 +104,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -135,7 +143,9 @@ data class VideoItem(
     val sizeBytes: Long,
     val dateAddedSeconds: Long,
     val folderPath: String,
-    val uri: Uri
+    val uri: Uri,
+    val width: Int,
+    val height: Int
 )
 
 data class AudioItem(
@@ -185,6 +195,7 @@ private fun NexaPlayApp() {
     }
 
     var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var profileSection by rememberSaveable { mutableStateOf("profile") }
     var selectedFilter by rememberSaveable { mutableStateOf("Tout") }
     var selectedList by rememberSaveable { mutableStateOf("Toutes") }
     var gridMode by rememberSaveable { mutableStateOf(false) }
@@ -231,6 +242,7 @@ private fun NexaPlayApp() {
     var playerIsPlaying by remember { mutableStateOf(false) }
     var playerPositionMs by remember { mutableStateOf(0L) }
     var playerDurationMs by remember { mutableStateOf(0L) }
+    val resumePositions = remember { mutableStateMapOf<Long, Long>() }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(player) {
@@ -238,7 +250,14 @@ private fun NexaPlayApp() {
             playerIsPlaying = player.isPlaying
             playerPositionMs = player.currentPosition.coerceAtLeast(0L)
             playerDurationMs = player.duration.takeIf { it > 0L } ?: 0L
-            delay(400)
+            selectedVideo?.let { video ->
+                val duration = player.duration
+                val position = player.currentPosition.coerceAtLeast(0L)
+                val savedPosition = if (duration > 0L && position >= duration - 2_000L) 0L else position
+                resumePositions[video.id] = savedPosition
+                preferences.edit().putLong("playback_position_${video.id}", savedPosition).apply()
+            }
+            delay(1_500)
         }
     }
 
@@ -249,7 +268,12 @@ private fun NexaPlayApp() {
         }
         scope.launch {
             videoLoading = true
-            videos = withContext(Dispatchers.IO) { loadDeviceVideos(context) }
+            val loadedVideos = withContext(Dispatchers.IO) { loadDeviceVideos(context) }
+            videos = loadedVideos
+            loadedVideos.forEach { video ->
+                val saved = preferences.getLong("playback_position_${video.id}", 0L)
+                if (saved > 0L) resumePositions[video.id] = saved
+            }
             videoLoading = false
         }
     }
@@ -291,6 +315,9 @@ private fun NexaPlayApp() {
         selectedAudio = null
         player.setMediaItem(MediaItem.fromUri(video.uri))
         player.prepare()
+        val resumeAt = preferences.getLong("playback_position_${video.id}", 0L)
+        if (resumeAt > 0L && resumeAt < video.durationMs - 2_000L) player.seekTo(resumeAt)
+        else preferences.edit().remove("playback_position_${video.id}").apply()
         player.playWhenReady = true
         playerExpanded = expand
     }
@@ -315,7 +342,7 @@ private fun NexaPlayApp() {
             val suggestedName = uri.lastPathSegment
                 ?.substringAfterLast('/')
                 ?.takeIf { it.isNotBlank() }
-                ?: "video-\${System.currentTimeMillis()}.mp4"
+                ?: "video-${System.currentTimeMillis()}.mp4"
             val safeName = suggestedName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
             val request = DownloadManager.Request(uri)
                 .setTitle(safeName)
@@ -328,7 +355,7 @@ private fun NexaPlayApp() {
             request.setDestinationInExternalFilesDir(
                     context,
                     Environment.DIRECTORY_MOVIES,
-                    "NexaPlay_\${System.currentTimeMillis()}_$safeName"
+                    "NexaPlay_${System.currentTimeMillis()}_$safeName"
                 )
             val id = manager.enqueue(request)
             downloadIds.add(id)
@@ -364,12 +391,23 @@ private fun NexaPlayApp() {
         hasFullVideoPermission = hasFullVideoPermission(context)
         if (hasVideoPermission) refreshVideos()
     }
-    LaunchedEffect(selectedTab) {
-        if (selectedTab == 1) {
+    DisposableEffect(context) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                refreshVideos()
+            }
+        }
+        context.contentResolver.registerContentObserver(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer
+        )
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+    }
+    LaunchedEffect(selectedTab, profileSection) {
+        if (selectedTab == 4 && profileSection == "music") {
             hasAudioPermission = hasAudioPermission(context)
             if (hasAudioPermission && audioItems.isEmpty()) refreshAudio()
         }
-        if (selectedTab == 2) refreshDownloads()
+        if (selectedTab == 4 && profileSection == "downloads") refreshDownloads()
     }
     DisposableEffect(player, activity) {
         onDispose {
@@ -401,80 +439,96 @@ private fun NexaPlayApp() {
 
     Column(Modifier.fillMaxSize().background(AppBackground)) {
         when (selectedTab) {
-            0 -> VideoLibraryScreen(
-                modifier = Modifier.weight(1f),
-                videos = videos,
-                currentVideoId = selectedVideo?.id,
-                loading = videoLoading,
+            0 -> CinematicHomeScreen(
+                modifier = Modifier.weight(1f), videos = videos, historyIds = historyIds,
+                favoriteIds = favoriteIds, resumePositions = resumePositions, loading = videoLoading,
                 hasPermission = hasVideoPermission,
                 limitedAccess = hasVideoPermission && !hasFullVideoPermission,
-                selectedFilter = selectedFilter,
-                selectedList = selectedList,
-                gridMode = gridMode,
-                searchOpen = searchOpen,
-                searchQuery = searchQuery,
-                favoriteIds = favoriteIds,
-                historyIds = historyIds,
-                onSearchQueryChange = { searchQuery = it },
+                onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
+                onRefresh = { refreshVideos() }, onOpenVideo = { openVideo(it) },
+                onToggleFavorite = { video ->
+                    if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id) else favoriteIds.add(video.id)
+                    saveFavorites()
+                },
+                onSearch = { selectedTab = 1; searchOpen = true },
+                onCollection = { selectedTab = 3 }, onProfile = { selectedTab = 4 }
+            )
+            1 -> VideoLibraryScreen(
+                modifier = Modifier.weight(1f), videos = videos, currentVideoId = selectedVideo?.id,
+                loading = videoLoading, hasPermission = hasVideoPermission,
+                limitedAccess = hasVideoPermission && !hasFullVideoPermission,
+                selectedFilter = selectedFilter, selectedList = selectedList, gridMode = gridMode,
+                searchOpen = searchOpen, searchQuery = searchQuery, favoriteIds = favoriteIds,
+                historyIds = historyIds, onSearchQueryChange = { searchQuery = it },
                 onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
                 onRefresh = { refreshVideos() },
-                onFilterChange = {
-                    selectedFilter = it
-                    if (it != "Listes") selectedList = "Toutes"
-                },
-                onSelectList = { selectedList = it },
-                onToggleGrid = { gridMode = !gridMode },
+                onFilterChange = { selectedFilter = it; if (it != "Listes") selectedList = "Toutes" },
+                onSelectList = { selectedList = it }, onToggleGrid = { gridMode = !gridMode },
                 onToggleSearch = { searchOpen = !searchOpen },
-                onOpenHistory = {
-                    selectedFilter = "Listes"
-                    selectedList = "Historique"
-                },
-                onOpenMusic = { selectedTab = 1 },
+                onOpenHistory = { selectedFilter = "Listes"; selectedList = "Historique" },
+                onOpenMusic = { profileSection = "music"; selectedTab = 4 },
                 onOpenVideo = { openVideo(it) },
                 onToggleFavorite = { video ->
-                    if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id)
-                    else favoriteIds.add(video.id)
+                    if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id) else favoriteIds.add(video.id)
                     saveFavorites()
                 },
                 onShareVideo = { shareVideo(context, it) }
             )
-            1 -> MusicScreen(
-                modifier = Modifier.weight(1f),
-                tracks = audioItems,
-                loading = audioLoading,
-                hasPermission = hasAudioPermission,
-                selectedAudio = selectedAudio,
-                isPlaying = playerIsPlaying,
-                onRequestPermission = { audioPermissionLauncher.launch(requiredAudioPermissions()) },
-                onRefresh = { refreshAudio() },
-                onOpenAudio = { openAudio(it) },
-                onTogglePlayback = {
-                    if (player.isPlaying) player.pause() else player.play()
-                }
+            2 -> PlayerHubScreen(
+                modifier = Modifier.weight(1f), video = selectedVideo, isPlaying = playerIsPlaying,
+                positionMs = playerPositionMs, durationMs = playerDurationMs,
+                onPlay = { selectedVideo?.let { openVideo(it) } },
+                onTogglePlayback = { if (player.isPlaying) player.pause() else player.play() },
+                onExplore = { selectedTab = 1 }
             )
-            2 -> DownloadScreen(
-                modifier = Modifier.weight(1f),
-                url = downloadUrl,
-                onUrlChange = { downloadUrl = it },
-                downloads = downloadItems,
-                onDownload = { addDownload() },
-                onRefresh = { refreshDownloads() },
-                onOpenDownload = { item -> openDownloadedFile(context, item.id) }
+            3 -> VideoLibraryScreen(
+                modifier = Modifier.weight(1f), videos = videos, currentVideoId = selectedVideo?.id,
+                loading = videoLoading, hasPermission = hasVideoPermission,
+                limitedAccess = hasVideoPermission && !hasFullVideoPermission,
+                selectedFilter = "Listes", selectedList = selectedList, gridMode = false,
+                searchOpen = false, searchQuery = "", favoriteIds = favoriteIds, historyIds = historyIds,
+                onSearchQueryChange = {},
+                onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
+                onRefresh = { refreshVideos() }, onFilterChange = {},
+                onSelectList = { selectedList = it }, onToggleGrid = {}, onToggleSearch = {},
+                onOpenHistory = { selectedList = "Historique" },
+                onOpenMusic = { profileSection = "music"; selectedTab = 4 },
+                onOpenVideo = { openVideo(it) },
+                onToggleFavorite = { video ->
+                    if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id) else favoriteIds.add(video.id)
+                    saveFavorites()
+                },
+                onShareVideo = { shareVideo(context, it) }
             )
-            else -> MoreScreen(
-                modifier = Modifier.weight(1f),
-                videoCount = videos.size,
-                favoriteCount = favoriteIds.size,
-                historyCount = historyIds.size,
-                onFavorites = { selectedTab = 0; selectedFilter = "Listes"; selectedList = "Favoris" },
-                onHistory = { selectedTab = 0; selectedFilter = "Listes"; selectedList = "Historique" },
-                onFolders = { selectedTab = 0; selectedFilter = "Dossiers" },
-                onRefresh = {
-                    refreshVideos()
-                    if (hasAudioPermission) refreshAudio()
-                    refreshDownloads()
-                }
-            )
+            else -> when (profileSection) {
+                "music" -> MusicScreen(
+                    modifier = Modifier.weight(1f), tracks = audioItems, loading = audioLoading,
+                    hasPermission = hasAudioPermission, selectedAudio = selectedAudio, isPlaying = playerIsPlaying,
+                    onRequestPermission = { audioPermissionLauncher.launch(requiredAudioPermissions()) },
+                    onRefresh = { refreshAudio() }, onOpenAudio = { openAudio(it) },
+                    onTogglePlayback = { if (player.isPlaying) player.pause() else player.play() }
+                )
+                "downloads" -> DownloadScreen(
+                    modifier = Modifier.weight(1f), url = downloadUrl, onUrlChange = { downloadUrl = it },
+                    downloads = downloadItems, onDownload = { addDownload() },
+                    onRefresh = { refreshDownloads() },
+                    onOpenDownload = { item -> openDownloadedFile(context, item.id) }
+                )
+                else -> MoreScreen(
+                    modifier = Modifier.weight(1f), videoCount = videos.size,
+                    favoriteCount = favoriteIds.size, historyCount = historyIds.size,
+                    onFavorites = { selectedTab = 3; selectedList = "Favoris" },
+                    onHistory = { selectedTab = 3; selectedList = "Historique" },
+                    onFolders = { selectedTab = 1; selectedFilter = "Dossiers" },
+                    onMusic = { profileSection = "music"; if (audioItems.isEmpty()) refreshAudio() },
+                    onDownloads = { profileSection = "downloads"; refreshDownloads() },
+                    onRefresh = {
+                        refreshVideos()
+                        if (hasAudioPermission) refreshAudio()
+                        refreshDownloads()
+                    }
+                )
+            }
         }
 
         if (selectedVideo != null || selectedAudio != null) {
@@ -484,13 +538,367 @@ private fun NexaPlayApp() {
                 thumbnailVideo = selectedVideo,
                 isPlaying = playerIsPlaying,
                 progress = if (playerDurationMs > 0L) (playerPositionMs.toFloat() / playerDurationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                onExpand = { if (selectedVideo != null) playerExpanded = true else selectedTab = 1 },
+                onExpand = {
+                    if (selectedVideo != null) playerExpanded = true
+                    else { profileSection = "music"; selectedTab = 4 }
+                },
                 onPlayPause = { if (player.isPlaying) player.pause() else player.play() },
-                onQueue = { if (selectedVideo != null) playerExpanded = true else selectedTab = 1 }
+                onQueue = {
+                    if (selectedVideo != null) playerExpanded = true
+                    else { profileSection = "music"; selectedTab = 4 }
+                }
             )
         }
 
-        BottomNavigation(selectedTab = selectedTab, onSelect = { selectedTab = it })
+        BottomNavigation(selectedTab = selectedTab, onSelect = {
+            if (it == 2 && selectedVideo != null) playerExpanded = true
+            else {
+                if (it == 4) profileSection = "profile"
+                selectedTab = it
+            }
+        })
+    }
+}
+
+@Composable
+private fun CinematicHomeScreen(
+    modifier: Modifier,
+    videos: List<VideoItem>,
+    historyIds: List<Long>,
+    favoriteIds: List<Long>,
+    resumePositions: Map<Long, Long>,
+    loading: Boolean,
+    hasPermission: Boolean,
+    limitedAccess: Boolean,
+    onRequestPermission: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenVideo: (VideoItem) -> Unit,
+    onToggleFavorite: (VideoItem) -> Unit,
+    onSearch: () -> Unit,
+    onCollection: () -> Unit,
+    onProfile: () -> Unit
+ ) {
+    var category by rememberSaveable { mutableStateOf("Découvrir") }
+    var showHeroInfo by rememberSaveable { mutableStateOf(false) }
+    val shorts = videos.filter { isShortVideo(it) }
+    val films = videos.filterNot { isShortVideo(it) }
+    val history = historyIds.mapNotNull { id -> videos.firstOrNull { it.id == id } }
+    val hero = when (category) {
+        "Films" -> films.firstOrNull()
+        "Courtes" -> shorts.firstOrNull()
+        "Ma collection" -> videos.firstOrNull { favoriteIds.contains(it.id) }
+        else -> films.firstOrNull() ?: shorts.firstOrNull()
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().height(58.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("NEXA", fontSize = 29.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.5).sp)
+                Text("PLAY", fontSize = 25.sp, fontWeight = FontWeight.Light, letterSpacing = (-1.2).sp)
+                Spacer(Modifier.weight(1f))
+                HeaderAction(Icons.Default.Search, "Rechercher", onClick = onSearch)
+                HeaderAction(Icons.Default.Favorite, "Ma collection", onClick = onCollection)
+                HeaderAction(Icons.Default.Settings, "Profil", onClick = onProfile)
+            }
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                listOf("Découvrir", "Films", "Courtes", "Ma collection").forEach { label ->
+                    val active = category == label
+                    Surface(
+                        modifier = Modifier.clip(CircleShape).clickable {
+                            if (label == "Ma collection") onCollection() else category = label
+                        },
+                        color = if (active) Accent else Color(0xFF1A1A1D),
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            label,
+                            Modifier.padding(horizontal = 17.dp, vertical = 11.dp),
+                            color = if (active) Color.White else Color(0xFFCACACA),
+                            fontSize = 13.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!hasPermission) {
+            item {
+                EmptyStateCard(
+                    "Votre cinéma commence ici",
+                    "Autorise l'accès aux vidéos pour découvrir les contenus enregistrés sur ton téléphone."
+                )
+                Button(onClick = onRequestPermission, modifier = Modifier.fillMaxWidth()) {
+                    Text("Autoriser l'accès aux vidéos")
+                }
+            }
+        } else if (loading) {
+            item {
+                Box(Modifier.fillMaxWidth().height(270.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Accent)
+                }
+            }
+        } else if (videos.isEmpty()) {
+            item {
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 10.dp).height(350.dp)
+                        .clip(RoundedCornerShape(24.dp)).background(Color(0xFF151518)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        Modifier.padding(26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.VideoLibrary, null, tint = Accent, modifier = Modifier.size(48.dp))
+                        Text("Votre espace cinéma", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (limitedAccess) {
+                                "Android limite actuellement l'accès aux vidéos sélectionnées. Autorise l'accès à toutes tes vidéos pour afficher toute ta bibliothèque."
+                            } else {
+                                "Aucune vidéo disponible pour le moment. Ajoute des vidéos sur ton téléphone ou actualise ta bibliothèque."
+                            },
+                            color = MutedText, fontSize = 14.sp, lineHeight = 20.sp
+                        )
+                        Button(onClick = { if (limitedAccess) onRequestPermission() else onRefresh() }) {
+                            Icon(if (limitedAccess) Icons.Default.Settings else Icons.Default.Refresh, null)
+                            Text(if (limitedAccess) "  Gérer l'accès aux vidéos" else "  Actualiser")
+                        }
+                    }
+                }
+            }
+        } else {
+            if (hero != null) {
+                item {
+                    Box(
+                        Modifier.fillMaxWidth().height(350.dp)
+                            .clip(RoundedCornerShape(25.dp))
+                            .background(Color(0xFF202024))
+                    ) {
+                        VideoThumbnail(hero, Modifier.fillMaxSize())
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = 0.02f),
+                                    0.36f to Color.Black.copy(alpha = 0.12f),
+                                    1f to Color(0xFF080808).copy(alpha = 0.98f)
+                                )
+                            )
+                        )
+                        Column(
+                            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Surface(color = Accent, shape = RoundedCornerShape(5.dp)) {
+                                Text(
+                                    "À LA UNE",
+                                    Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.1.sp
+                                )
+                            }
+                            Text(
+                                hero.title,
+                                color = Color.White, fontSize = 25.sp, lineHeight = 29.sp,
+                                fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${if (isShortVideo(hero)) "Format court" else "Dans votre bibliothèque"}  •  ${formatDuration(hero.durationMs)}",
+                                color = Color(0xFFD0D0D0), fontSize = 12.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Button(
+                                    onClick = { onOpenVideo(hero) },
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Accent),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, null); Text("  Lecture")
+                                }
+                                IconButton(
+                                    onClick = { onToggleFavorite(hero) },
+                                    modifier = Modifier.size(42.dp).background(Color.White.copy(alpha = 0.14f), CircleShape)
+                                ) {
+                                    Icon(
+                                        if (favoriteIds.contains(hero.id)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                        "Ajouter à ma collection", tint = Color.White
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showHeroInfo = true },
+                                    modifier = Modifier.size(42.dp).background(Color.White.copy(alpha = 0.14f), CircleShape)
+                                ) { Icon(Icons.Default.Info, "Informations sur la vidéo", tint = Color.White) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(27.dp))
+                }
+            }
+
+            val featured = when (category) {
+                "Films" -> films
+                "Courtes" -> shorts
+                "Ma collection" -> videos.filter { favoriteIds.contains(it.id) }
+                else -> films
+            }
+            if (featured.isNotEmpty()) {
+                item {
+                    HomeSectionHeading(if (category == "Ma collection") "Votre collection" else "Sélection exclusive", featured.size)
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 25.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(featured.take(12), key = { "featured-${it.id}" }) { video ->
+                            Column(Modifier.width(174.dp).clickable { onOpenVideo(video) }) {
+                                Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(14.dp))) {
+                                    VideoThumbnail(video, Modifier.fillMaxSize())
+                                    Surface(
+                                        Modifier.align(Alignment.BottomStart).padding(7.dp),
+                                        color = Color.Black.copy(alpha = 0.72f), shape = RoundedCornerShape(4.dp)
+                                    ) {
+                                        Text(formatDuration(video.durationMs), Modifier.padding(horizontal = 6.dp, vertical = 3.dp), color = Color.White, fontSize = 10.sp)
+                                    }
+                                }
+                                Text(video.title, Modifier.padding(top = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(if (isShortVideo(video)) "Format court" else formatSize(video.sizeBytes), color = MutedText, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            } else if (category != "Découvrir") {
+                item {
+                    EmptyStateCard(
+                        if (category == "Courtes") "Aucun format court" else if (category == "Films") "Aucun film disponible" else "Votre collection est vide",
+                        "Les vidéos correspondantes apparaîtront ici dès qu'elles seront disponibles."
+                    )
+                }
+            }
+
+            if (shorts.isNotEmpty() && category != "Courtes" && category != "Ma collection") {
+                item {
+                    HomeSectionHeading("Formats courts", shorts.size)
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 25.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp)
+                    ) {
+                        items(shorts.take(12), key = { "short-${it.id}" }) { video ->
+                            Column(Modifier.width(116.dp).clickable { onOpenVideo(video) }) {
+                                Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
+                                    VideoThumbnail(video, Modifier.fillMaxSize())
+                                    Box(Modifier.fillMaxWidth().height(65.dp).align(Alignment.BottomCenter).background(
+                                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))
+                                    ))
+                                    Text(formatDuration(video.durationMs), Modifier.align(Alignment.BottomStart).padding(9.dp), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(video.title, Modifier.padding(top = 7.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (history.isNotEmpty()) {
+                item {
+                    HomeSectionHeading("Votre bibliothèque", history.size)
+                    Text("Reprendre la lecture", Modifier.padding(top = 5.dp), color = MutedText, fontSize = 12.sp)
+                    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        history.take(5).forEach { video ->
+                            val position = resumePositions[video.id]
+                                ?: 0L
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                                    .background(Color(0xFF151518)).clickable { onOpenVideo(video) }
+                                    .padding(9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                VideoThumbnail(video, Modifier.size(112.dp, 70.dp).clip(RoundedCornerShape(9.dp)))
+                                Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(
+                                        if (position > 0L) "Reprendre à ${formatDuration(position)}" else "Récemment consultée",
+                                        color = MutedText, fontSize = 11.sp
+                                    )
+                                    val progress = if (video.durationMs > 0L) (position.toFloat() / video.durationMs).coerceIn(0f, 1f) else 0f
+                                    Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFF3B3B3B))) {
+                                        Box(Modifier.fillMaxWidth(progress).height(3.dp).background(Accent))
+                                    }
+                                }
+                                Icon(Icons.Default.PlayArrow, "Reprendre la lecture", tint = Accent)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
+        }
+    }
+    if (showHeroInfo && hero != null) {
+        AlertDialog(
+            onDismissRequest = { showHeroInfo = false },
+            title = { Text(hero.title) },
+            text = {
+                Text(
+                    "Durée : ${formatDuration(hero.durationMs)}\nTaille : ${formatSize(hero.sizeBytes)}\nFormat : ${if (isShortVideo(hero)) "Portrait · court" else "Vidéo classique"}\nDossier : ${folderLabel(hero.folderPath)}"
+                )
+            },
+            confirmButton = {
+                Button(onClick = { showHeroInfo = false; onOpenVideo(hero) }) { Text("Lire") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showHeroInfo = false }) { Text("Fermer") }
+            },
+            containerColor = PanelColor,
+            titleContentColor = Color.White,
+            textContentColor = MutedText
+        )
+    }
+}
+
+@Composable
+private fun PlayerHubScreen(
+    modifier: Modifier, video: VideoItem?, isPlaying: Boolean,
+    positionMs: Long, durationMs: Long, onPlay: () -> Unit,
+    onTogglePlayback: () -> Unit, onExplore: () -> Unit
+) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Lecture", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        if (video == null) {
+            EmptyStateCard("Aucune lecture en cours", "Choisis une vidéo dans Explorer ou dans ta collection pour commencer.")
+            Button(onClick = onExplore, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Search, null); Text("  Explorer les vidéos")
+            }
+        } else {
+            VideoThumbnail(video, Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(20.dp)))
+            Text(video.title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("${formatDuration(positionMs)} / ${formatDuration(durationMs)}", color = MutedText)
+            Button(onClick = onPlay, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.PlayArrow, null); Text("  Ouvrir le lecteur")
+            }
+            Button(onClick = onTogglePlayback, modifier = Modifier.fillMaxWidth()) {
+                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null)
+                Text(if (isPlaying) "  Mettre en pause" else "  Reprendre")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSectionHeading(title: String, count: Int) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Spacer(Modifier.weight(1f))
+        Text(count.toString(), color = MutedText, fontSize = 12.sp)
     }
 }
 
@@ -636,7 +1044,7 @@ private fun VideoLibraryScreen(
                         if (listVideos.isEmpty()) {
                             item { Text("Cette liste est encore vide.", color = MutedText) }
                         } else {
-                            items(listVideos, key = { "list-\${selectedList}-\${it.id}" }) { video ->
+                            items(listVideos, key = { "list-${selectedList}-${it.id}" }) { video ->
                                 VideoListItem(
                                     video, favoriteIds.contains(video.id), video.id == currentVideoId, onOpenVideo,
                                     onToggleFavorite, onShareVideo
@@ -660,7 +1068,7 @@ private fun VideoLibraryScreen(
                                 Text(itemsInFolder.size.toString(), color = MutedText)
                             }
                         }
-                        items(itemsInFolder, key = { "folder-\${folder}-\${it.id}" }) { video ->
+                        items(itemsInFolder, key = { "folder-${folder}-${it.id}" }) { video ->
                             VideoListItem(
                                 video, favoriteIds.contains(video.id), video.id == currentVideoId, onOpenVideo,
                                 onToggleFavorite, onShareVideo
@@ -673,7 +1081,7 @@ private fun VideoLibraryScreen(
                     if (longVideos.isEmpty()) {
                         item { Text("Aucune vidéo de plus de six minutes.", color = MutedText) }
                     } else {
-                        itemsIndexed(longVideos, key = { _, item -> "long-\${item.id}" }) { index, video ->
+                        itemsIndexed(longVideos, key = { _, item -> "long-${item.id}" }) { index, video ->
                             if (index == 0 || dateKey(longVideos[index - 1]) != dateKey(video)) {
                                 DateHeading(video.dateAddedSeconds)
                             }
@@ -724,7 +1132,7 @@ private fun VideoLibraryScreen(
                             Text("Les vidéos de plus de six minutes apparaîtront ici.", color = MutedText)
                         }
                     } else if (gridMode) {
-                        items(longVideos.chunked(2), key = { chunk -> "grid-\${chunk.first().id}" }) { chunk ->
+                        items(longVideos.chunked(2), key = { chunk -> "grid-${chunk.first().id}" }) { chunk ->
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -736,7 +1144,7 @@ private fun VideoLibraryScreen(
                             }
                         }
                     } else {
-                        itemsIndexed(longVideos, key = { _, item -> "video-\${item.id}" }) { index, video ->
+                        itemsIndexed(longVideos, key = { _, item -> "video-${item.id}" }) { index, video ->
                             if (index == 0 || dateKey(longVideos[index - 1]) != dateKey(video)) {
                                 DateHeading(video.dateAddedSeconds)
                             }
@@ -934,7 +1342,12 @@ private fun VideoThumbnail(video: VideoItem, modifier: Modifier = Modifier.size(
         value = withContext(Dispatchers.IO) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    context.contentResolver.loadThumbnail(video.uri, android.util.Size(480, 270), null)
+                    val portrait = video.height > video.width
+                    context.contentResolver.loadThumbnail(
+                        video.uri,
+                        if (portrait) android.util.Size(270, 480) else android.util.Size(480, 270),
+                        null
+                    )
                 } else {
                     @Suppress("DEPRECATION")
                     MediaStore.Video.Thumbnails.getThumbnail(
@@ -945,7 +1358,7 @@ private fun VideoThumbnail(video: VideoItem, modifier: Modifier = Modifier.size(
         }
     }
     if (thumbnail != null) {
-        Image(thumbnail!!.asImageBitmap(), "Miniature de \${video.title}", modifier, contentScale = ContentScale.Crop)
+        Image(thumbnail!!.asImageBitmap(), "Miniature de ${video.title}", modifier, contentScale = ContentScale.Crop)
     } else {
         Box(modifier.background(Color(0xFF252525)), contentAlignment = Alignment.Center) {
             Icon(Icons.Default.PlayArrow, "Lire", tint = Color.White, modifier = Modifier.size(36.dp))
@@ -1000,7 +1413,7 @@ private fun MusicScreen(
         } else if (tracks.isEmpty()) {
             EmptyStateCard("Aucun morceau trouvé", "Les fichiers audio compatibles de ton téléphone apparaîtront ici.")
         } else {
-            Text("\${tracks.size} morceau(x)", color = MutedText, modifier = Modifier.padding(bottom = 12.dp))
+            Text("${tracks.size} morceau(x)", color = MutedText, modifier = Modifier.padding(bottom = 12.dp))
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 items(tracks, key = { it.id }) { track ->
                     Row(
@@ -1013,7 +1426,7 @@ private fun MusicScreen(
                         ) { Icon(Icons.Default.MusicNote, null, tint = Accent) }
                         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                            Text("\${track.artist} • \${formatDuration(track.durationMs)}", color = MutedText, fontSize = 12.sp)
+                            Text("${track.artist} • ${formatDuration(track.durationMs)}", color = MutedText, fontSize = 12.sp)
                         }
                         if (selectedAudio?.id == track.id) {
                             IconButton(onClick = onTogglePlayback) {
@@ -1080,7 +1493,7 @@ private fun DownloadScreen(
                             Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                             Text(downloadStatus(item.status), color = if (item.status == DownloadManager.STATUS_SUCCESSFUL) Accent else MutedText, fontSize = 12.sp)
                             if (item.totalBytes > 0) {
-                                Text("\${formatSize(item.downloadedBytes)} / \${formatSize(item.totalBytes)}", color = MutedText, fontSize = 11.sp)
+                                Text("${formatSize(item.downloadedBytes)} / ${formatSize(item.totalBytes)}", color = MutedText, fontSize = 11.sp)
                             }
                         }
                     }
@@ -1099,13 +1512,17 @@ private fun MoreScreen(
     onFavorites: () -> Unit,
     onHistory: () -> Unit,
     onFolders: () -> Unit,
+    onMusic: () -> Unit,
+    onDownloads: () -> Unit,
     onRefresh: () -> Unit
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Text("Plus", Modifier.padding(top = 18.dp, bottom = 18.dp), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("Profil", Modifier.padding(top = 18.dp, bottom = 18.dp), fontSize = 28.sp, fontWeight = FontWeight.Bold)
         MoreAction(Icons.Default.Favorite, "Mes favoris", "$favoriteCount vidéo(s)", onFavorites)
         MoreAction(Icons.Default.History, "Historique", "$historyCount vidéo(s)", onHistory)
         MoreAction(Icons.Default.Folder, "Par dossiers", "$videoCount vidéo(s) sur l'appareil", onFolders)
+        MoreAction(Icons.Default.MusicNote, "Ma musique", "Parcourir les fichiers audio", onMusic)
+        MoreAction(Icons.Default.Download, "Mes téléchargements", "Gérer les téléchargements", onDownloads)
         MoreAction(Icons.Default.Refresh, "Actualiser la bibliothèque", "Rechercher les nouveaux fichiers", onRefresh)
     }
 }
@@ -1177,9 +1594,9 @@ private fun MiniPlayer(
 
 @Composable
 private fun BottomNavigation(selectedTab: Int, onSelect: (Int) -> Unit) {
-    NavigationBar(containerColor = Color(0xFF171717), contentColor = Color.White) {
-        val labels = listOf("Vidéos", "Musique", "Télécharger", "Plus")
-        val icons = listOf(Icons.Default.PlayArrow, Icons.Default.MusicNote, Icons.Default.Download, Icons.Default.GridView)
+    NavigationBar(containerColor = Color(0xFF101012), contentColor = Color.White) {
+        val labels = listOf("Accueil", "Explorer", "Lecture", "Collection", "Profil")
+        val icons = listOf(Icons.Default.PlayArrow, Icons.Default.Search, Icons.Default.VideoLibrary, Icons.Default.Favorite, Icons.Default.Settings)
         labels.forEachIndexed { index, label ->
             NavigationBarItem(
                 selected = selectedTab == index,
@@ -1279,7 +1696,7 @@ private fun ImmersivePlayerScreen(
                     IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Default.MoreVert, "Options du lecteur", tint = Color.White) }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(
-                            text = { Text("Vitesse : \${speeds[speedIndex]}×") },
+                            text = { Text("Vitesse : ${speeds[speedIndex]}×") },
                             onClick = {
                                 speedIndex = (speedIndex + 1) % speeds.size
                                 player.setPlaybackParameters(PlaybackParameters(speeds[speedIndex]))
@@ -1369,8 +1786,11 @@ private fun EmptyStateCard(title: String, subtitle: String) {
     }
 }
 
+internal fun isShortVideoFormat(durationMs: Long, width: Int, height: Int): Boolean =
+    durationMs in 1..SHORT_VIDEO_LIMIT_MS && width > 0 && height > width
+
 private fun isShortVideo(video: VideoItem): Boolean =
-    video.durationMs in 1..SHORT_VIDEO_LIMIT_MS
+    isShortVideoFormat(video.durationMs, video.width, video.height)
 
 private fun hasVideoPermission(context: Context): Boolean =
     hasFullVideoPermission(context) ||
@@ -1423,7 +1843,9 @@ private fun loadDeviceVideos(context: Context): List<VideoItem> {
         MediaStore.Video.Media.DISPLAY_NAME,
         MediaStore.Video.Media.DURATION,
         MediaStore.Video.Media.SIZE,
-        MediaStore.Video.Media.DATE_ADDED
+        MediaStore.Video.Media.DATE_ADDED,
+        MediaStore.Video.Media.WIDTH,
+        MediaStore.Video.Media.HEIGHT
     )
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         projection.add(MediaStore.MediaColumns.RELATIVE_PATH)
@@ -1435,13 +1857,15 @@ private fun loadDeviceVideos(context: Context): List<VideoItem> {
             projection.toTypedArray(),
             null,
             null,
-            "\${MediaStore.Video.Media.DATE_ADDED} DESC"
+            "${MediaStore.Video.Media.DATE_ADDED} DESC"
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
             val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+            val widthColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
+            val heightColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
             val folderColumn = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
@@ -1453,7 +1877,9 @@ private fun loadDeviceVideos(context: Context): List<VideoItem> {
                         sizeBytes = cursor.getLong(sizeColumn),
                         dateAddedSeconds = cursor.getLong(dateColumn),
                         folderPath = if (folderColumn >= 0) cursor.getString(folderColumn).orEmpty() else "",
-                        uri = ContentUris.withAppendedId(collection, id)
+                        uri = ContentUris.withAppendedId(collection, id),
+                        width = cursor.getInt(widthColumn),
+                        height = cursor.getInt(heightColumn)
                     )
                 )
             }
@@ -1477,9 +1903,9 @@ private fun loadDeviceAudio(context: Context): List<AudioItem> {
         context.contentResolver.query(
             collection,
             projection,
-            "\${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
             null,
-            "\${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
