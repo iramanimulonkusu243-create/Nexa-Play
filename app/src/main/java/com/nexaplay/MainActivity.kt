@@ -342,7 +342,7 @@ private fun NexaPlayApp() {
             val suggestedName = uri.lastPathSegment
                 ?.substringAfterLast('/')
                 ?.takeIf { it.isNotBlank() }
-                ?: "video-\${System.currentTimeMillis()}.mp4"
+                ?: "video-${System.currentTimeMillis()}.mp4"
             val safeName = suggestedName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
             val request = DownloadManager.Request(uri)
                 .setTitle(safeName)
@@ -355,7 +355,7 @@ private fun NexaPlayApp() {
             request.setDestinationInExternalFilesDir(
                     context,
                     Environment.DIRECTORY_MOVIES,
-                    "NexaPlay_\${System.currentTimeMillis()}_$safeName"
+                    "NexaPlay_${System.currentTimeMillis()}_$safeName"
                 )
             val id = manager.enqueue(request)
             downloadIds.add(id)
@@ -1044,7 +1044,7 @@ private fun VideoLibraryScreen(
                         if (listVideos.isEmpty()) {
                             item { Text("Cette liste est encore vide.", color = MutedText) }
                         } else {
-                            items(listVideos, key = { "list-\${selectedList}-\${it.id}" }) { video ->
+                            items(listVideos, key = { "list-${selectedList}-${it.id}" }) { video ->
                                 VideoListItem(
                                     video, favoriteIds.contains(video.id), video.id == currentVideoId, onOpenVideo,
                                     onToggleFavorite, onShareVideo
@@ -1068,7 +1068,7 @@ private fun VideoLibraryScreen(
                                 Text(itemsInFolder.size.toString(), color = MutedText)
                             }
                         }
-                        items(itemsInFolder, key = { "folder-\${folder}-\${it.id}" }) { video ->
+                        items(itemsInFolder, key = { "folder-${folder}-${it.id}" }) { video ->
                             VideoListItem(
                                 video, favoriteIds.contains(video.id), video.id == currentVideoId, onOpenVideo,
                                 onToggleFavorite, onShareVideo
@@ -1081,7 +1081,7 @@ private fun VideoLibraryScreen(
                     if (longVideos.isEmpty()) {
                         item { Text("Aucune vidéo de plus de six minutes.", color = MutedText) }
                     } else {
-                        itemsIndexed(longVideos, key = { _, item -> "long-\${item.id}" }) { index, video ->
+                        itemsIndexed(longVideos, key = { _, item -> "long-${item.id}" }) { index, video ->
                             if (index == 0 || dateKey(longVideos[index - 1]) != dateKey(video)) {
                                 DateHeading(video.dateAddedSeconds)
                             }
@@ -1132,7 +1132,7 @@ private fun VideoLibraryScreen(
                             Text("Les vidéos de plus de six minutes apparaîtront ici.", color = MutedText)
                         }
                     } else if (gridMode) {
-                        items(longVideos.chunked(2), key = { chunk -> "grid-\${chunk.first().id}" }) { chunk ->
+                        items(longVideos.chunked(2), key = { chunk -> "grid-${chunk.first().id}" }) { chunk ->
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1144,7 +1144,7 @@ private fun VideoLibraryScreen(
                             }
                         }
                     } else {
-                        itemsIndexed(longVideos, key = { _, item -> "video-\${item.id}" }) { index, video ->
+                        itemsIndexed(longVideos, key = { _, item -> "video-${item.id}" }) { index, video ->
                             if (index == 0 || dateKey(longVideos[index - 1]) != dateKey(video)) {
                                 DateHeading(video.dateAddedSeconds)
                             }
@@ -1358,7 +1358,7 @@ private fun VideoThumbnail(video: VideoItem, modifier: Modifier = Modifier.size(
         }
     }
     if (thumbnail != null) {
-        Image(thumbnail!!.asImageBitmap(), "Miniature de \${video.title}", modifier, contentScale = ContentScale.Crop)
+        Image(thumbnail!!.asImageBitmap(), "Miniature de ${video.title}", modifier, contentScale = ContentScale.Crop)
     } else {
         Box(modifier.background(Color(0xFF252525)), contentAlignment = Alignment.Center) {
             Icon(Icons.Default.PlayArrow, "Lire", tint = Color.White, modifier = Modifier.size(36.dp))
@@ -1413,7 +1413,7 @@ private fun MusicScreen(
         } else if (tracks.isEmpty()) {
             EmptyStateCard("Aucun morceau trouvé", "Les fichiers audio compatibles de ton téléphone apparaîtront ici.")
         } else {
-            Text("\${tracks.size} morceau(x)", color = MutedText, modifier = Modifier.padding(bottom = 12.dp))
+            Text("${tracks.size} morceau(x)", color = MutedText, modifier = Modifier.padding(bottom = 12.dp))
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 items(tracks, key = { it.id }) { track ->
                     Row(
@@ -1426,7 +1426,7 @@ private fun MusicScreen(
                         ) { Icon(Icons.Default.MusicNote, null, tint = Accent) }
                         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                            Text("\${track.artist} • \${formatDuration(track.durationMs)}", color = MutedText, fontSize = 12.sp)
+                            Text("${track.artist} • ${formatDuration(track.durationMs)}", color = MutedText, fontSize = 12.sp)
                         }
                         if (selectedAudio?.id == track.id) {
                             IconButton(onClick = onTogglePlayback) {
@@ -1493,7 +1493,7 @@ private fun DownloadScreen(
                             Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                             Text(downloadStatus(item.status), color = if (item.status == DownloadManager.STATUS_SUCCESSFUL) Accent else MutedText, fontSize = 12.sp)
                             if (item.totalBytes > 0) {
-                                Text("\${formatSize(item.downloadedBytes)} / \${formatSize(item.totalBytes)}", color = MutedText, fontSize = 11.sp)
+                                Text("${formatSize(item.downloadedBytes)} / ${formatSize(item.totalBytes)}", color = MutedText, fontSize = 11.sp)
                             }
                         }
                     }
@@ -1696,7 +1696,7 @@ private fun ImmersivePlayerScreen(
                     IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Default.MoreVert, "Options du lecteur", tint = Color.White) }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(
-                            text = { Text("Vitesse : \${speeds[speedIndex]}×") },
+                            text = { Text("Vitesse : ${speeds[speedIndex]}×") },
                             onClick = {
                                 speedIndex = (speedIndex + 1) % speeds.size
                                 player.setPlaybackParameters(PlaybackParameters(speeds[speedIndex]))
@@ -1857,7 +1857,7 @@ private fun loadDeviceVideos(context: Context): List<VideoItem> {
             projection.toTypedArray(),
             null,
             null,
-            "\${MediaStore.Video.Media.DATE_ADDED} DESC"
+            "${MediaStore.Video.Media.DATE_ADDED} DESC"
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
@@ -1903,9 +1903,9 @@ private fun loadDeviceAudio(context: Context): List<AudioItem> {
         context.contentResolver.query(
             collection,
             projection,
-            "\${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
             null,
-            "\${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
