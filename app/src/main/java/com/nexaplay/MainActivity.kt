@@ -387,6 +387,7 @@ private fun NexaPlayApp() {
     Column(Modifier.fillMaxSize().background(AppBackground)) {
         when (selectedTab) {
             0 -> VideoLibraryScreen(
+                modifier = Modifier.weight(1f),
                 videos = videos,
                 loading = videoLoading,
                 hasPermission = hasVideoPermission,
@@ -421,6 +422,7 @@ private fun NexaPlayApp() {
                 onShareVideo = { shareVideo(context, it) }
             )
             1 -> MusicScreen(
+                modifier = Modifier.weight(1f),
                 tracks = audioItems,
                 loading = audioLoading,
                 hasPermission = hasAudioPermission,
@@ -434,6 +436,7 @@ private fun NexaPlayApp() {
                 }
             )
             2 -> DownloadScreen(
+                modifier = Modifier.weight(1f),
                 url = downloadUrl,
                 onUrlChange = { downloadUrl = it },
                 downloads = downloadItems,
@@ -442,6 +445,7 @@ private fun NexaPlayApp() {
                 onOpenDownload = { item -> openDownloadedFile(context, item.id) }
             )
             else -> MoreScreen(
+                modifier = Modifier.weight(1f),
                 videoCount = videos.size,
                 favoriteCount = favoriteIds.size,
                 historyCount = historyIds.size,
@@ -474,6 +478,7 @@ private fun NexaPlayApp() {
 
 @Composable
 private fun VideoLibraryScreen(
+    modifier: Modifier,
     videos: List<VideoItem>,
     loading: Boolean,
     hasPermission: Boolean,
@@ -504,7 +509,7 @@ private fun VideoLibraryScreen(
     val longVideos = filtered.filterNot { isShortVideo(it) }
 
     LazyColumn(
-        modifier = Modifier.weight(1f).fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
@@ -935,6 +940,7 @@ private fun PlaylistTile(
 
 @Composable
 private fun MusicScreen(
+    modifier: Modifier,
     tracks: List<AudioItem>,
     loading: Boolean,
     hasPermission: Boolean,
@@ -945,7 +951,7 @@ private fun MusicScreen(
     onOpenAudio: (AudioItem) -> Unit,
     onTogglePlayback: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Musique", fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
@@ -960,7 +966,7 @@ private fun MusicScreen(
             EmptyStateCard("Aucun morceau trouvé", "Les fichiers audio compatibles de ton téléphone apparaîtront ici.")
         } else {
             Text("\${tracks.size} morceau(x)", color = MutedText, modifier = Modifier.padding(bottom = 12.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 items(tracks, key = { it.id }) { track ->
                     Row(
                         Modifier.fillMaxWidth().height(68.dp).clickable { onOpenAudio(track) }.padding(horizontal = 3.dp),
@@ -988,6 +994,7 @@ private fun MusicScreen(
 
 @Composable
 private fun DownloadScreen(
+    modifier: Modifier,
     url: String,
     onUrlChange: (String) -> Unit,
     downloads: List<DownloadItem>,
@@ -995,7 +1002,7 @@ private fun DownloadScreen(
     onRefresh: () -> Unit,
     onOpenDownload: (DownloadItem) -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Télécharger", fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
@@ -1026,7 +1033,7 @@ private fun DownloadScreen(
         if (downloads.isEmpty()) {
             Text("Aucun téléchargement lancé depuis Nexa Play.", color = MutedText)
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(downloads, key = { it.id }) { item ->
                     Card(
                         Modifier.fillMaxWidth().clickable {
@@ -1050,6 +1057,7 @@ private fun DownloadScreen(
 
 @Composable
 private fun MoreScreen(
+    modifier: Modifier,
     videoCount: Int,
     favoriteCount: Int,
     historyCount: Int,
@@ -1058,7 +1066,7 @@ private fun MoreScreen(
     onFolders: () -> Unit,
     onRefresh: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Text("Plus", Modifier.padding(top = 18.dp, bottom = 18.dp), fontSize = 28.sp, fontWeight = FontWeight.Bold)
         MoreAction(Icons.Default.Favorite, "Mes favoris", "$favoriteCount vidéo(s)", onFavorites)
         MoreAction(Icons.Default.History, "Historique", "$historyCount vidéo(s)", onHistory)
