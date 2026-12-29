@@ -443,6 +443,7 @@ private fun NexaPlayApp() {
                 modifier = Modifier.weight(1f), videos = videos, historyIds = historyIds,
                 favoriteIds = favoriteIds, resumePositions = resumePositions, loading = videoLoading,
                 hasPermission = hasVideoPermission,
+                limitedAccess = hasVideoPermission && !hasFullVideoPermission,
                 onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
                 onRefresh = { refreshVideos() }, onOpenVideo = { openVideo(it) },
                 onToggleFavorite = { video ->
@@ -568,6 +569,7 @@ private fun CinematicHomeScreen(
     resumePositions: Map<Long, Long>,
     loading: Boolean,
     hasPermission: Boolean,
+    limitedAccess: Boolean,
     onRequestPermission: () -> Unit,
     onRefresh: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
@@ -663,10 +665,17 @@ private fun CinematicHomeScreen(
                         Icon(Icons.Default.VideoLibrary, null, tint = Accent, modifier = Modifier.size(48.dp))
                         Text("Votre espace cinéma", fontSize = 23.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "Aucune vidéo disponible pour le moment. Ajoute des vidéos sur ton téléphone ou actualise ta bibliothèque.",
+                            if (limitedAccess) {
+                                "Android limite actuellement l'accès aux vidéos sélectionnées. Autorise l'accès à toutes tes vidéos pour afficher toute ta bibliothèque."
+                            } else {
+                                "Aucune vidéo disponible pour le moment. Ajoute des vidéos sur ton téléphone ou actualise ta bibliothèque."
+                            },
                             color = MutedText, fontSize = 14.sp, lineHeight = 20.sp
                         )
-                        Button(onClick = onRefresh) { Icon(Icons.Default.Refresh, null); Text("  Actualiser") }
+                        Button(onClick = { if (limitedAccess) onRequestPermission() else onRefresh() }) {
+                            Icon(if (limitedAccess) Icons.Default.Settings else Icons.Default.Refresh, null)
+                            Text(if (limitedAccess) "  Gérer l'accès aux vidéos" else "  Actualiser")
+                        }
                     }
                 }
             }
