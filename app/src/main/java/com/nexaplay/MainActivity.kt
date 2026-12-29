@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
@@ -88,6 +89,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -188,6 +190,7 @@ private fun NexaPlayApp() {
     }
 
     var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var profileSection by rememberSaveable { mutableStateOf("profile") }
     var selectedFilter by rememberSaveable { mutableStateOf("Tout") }
     var selectedList by rememberSaveable { mutableStateOf("Toutes") }
     var gridMode by rememberSaveable { mutableStateOf(false) }
@@ -260,7 +263,12 @@ private fun NexaPlayApp() {
         }
         scope.launch {
             videoLoading = true
-            videos = withContext(Dispatchers.IO) { loadDeviceVideos(context) }
+            val loadedVideos = withContext(Dispatchers.IO) { loadDeviceVideos(context) }
+            videos = loadedVideos
+            loadedVideos.forEach { video ->
+                val saved = preferences.getLong("playback_position_${video.id}", 0L)
+                if (saved > 0L) resumePositions[video.id] = saved
+            }
             videoLoading = false
         }
     }
@@ -378,12 +386,12 @@ private fun NexaPlayApp() {
         hasFullVideoPermission = hasFullVideoPermission(context)
         if (hasVideoPermission) refreshVideos()
     }
-    LaunchedEffect(selectedTab) {
-        if (selectedTab == 1) {
+    LaunchedEffect(selectedTab, profileSection) {
+        if (selectedTab == 4 && profileSection == "music") {
             hasAudioPermission = hasAudioPermission(context)
             if (hasAudioPermission && audioItems.isEmpty()) refreshAudio()
         }
-        if (selectedTab == 2) refreshDownloads()
+        if (selectedTab == 4 && profileSection == "downloads") refreshDownloads()
     }
     DisposableEffect(player, activity) {
         onDispose {
@@ -416,97 +424,32 @@ private fun NexaPlayApp() {
     Column(Modifier.fillMaxSize().background(AppBackground)) {
         when (selectedTab) {
             0 -> CinematicHomeScreen(
-                modifier = Modifier.weight(1f),
-                videos = videos,
-                historyIds = historyIds,
-                favoriteIds = favoriteIds,
-                resumePositions = resumePositions,
-                loading = videoLoading,
+                modifier = Modifier.weight(1f), videos = videos, historyIds = historyIds,
+                favoriteIds = favoriteIds, resumePositions = resumePositions, loading = videoLoading,
                 hasPermission = hasVideoPermission,
                 onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
-                onRefresh = { refreshVideos() },
-                onOpenVideo = { openVideo(it) },
+                onRefresh = { refreshVideos() }, onOpenVideo = { openVideo(it) },
                 onToggleFavorite = { video ->
                     if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id) else favoriteIds.add(video.id)
                     saveFavorites()
                 },
                 onSearch = { selectedTab = 1; searchOpen = true },
-                onCollection = { selectedTab = 3 }
+                onCollection = { selectedTab = 3 }, onProfile = { selectedTab = 4 }
             )
             1 -> VideoLibraryScreen(
-                modifier = Modifier.weight(1f),
-                videos = videos,
-                currentVideoId = selectedVideo?.id,
-                loading = videoLoading,
-                hasPermission = hasVideoPermission,
+                modifier = Modifier.weight(1f), videos = videos, currentVideoId = selectedVideo?.id,
+                loading = videoLoading, hasPermission = hasVideoPermission,
                 limitedAccess = hasVideoPermission && !hasFullVideoPermission,
-                selectedFilter = selectedFilter,
-                selectedList = selectedList,
-                gridMode = gridMode,
-                searchOpen = searchOpen,
-                searchQuery = searchQuery,
-                favoriteIds = favoriteIds,
-                historyIds = historyIds,
-                onSearchQueryChange = { searchQuery = it },
+                selectedFilter = selectedFilter, selectedList = selectedList, gridMode = gridMode,
+                searchOpen = searchOpen, searchQuery = searchQuery, favoriteIds = favoriteIds,
+                historyIds = historyIds, onSearchQueryChange = { searchQuery = it },
                 onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
                 onRefresh = { refreshVideos() },
-                onFilterChange = {
-                    selectedFilter = it
-                    if (it != "Listes") selectedList = "Toutes"
-                },
-                onSelectList = { selectedList = it },
-                onToggleGrid = { gridMode = !gridMode },
+                onFilterChange = { selectedFilter = it; if (it != "Listes") selectedList = "Toutes" },
+                onSelectList = { selectedList = it }, onToggleGrid = { gridMode = !gridMode },
                 onToggleSearch = { searchOpen = !searchOpen },
-                onOpenHistory = {
-                    selectedFilter = "Listes"
-                    selectedList = "Historique"
-                },
-                onOpenMusic = { selectedTab = 1 },
-                onOpenVideo = { openVideo(it) },
-                onToggleFavorite = { video ->
-                    if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id)
-                    else favoriteIds.add(video.id)
-                    saveFavorites()
-                },
-                onShareVideo = { shareVideo(context, it) }
-            )
-            1 -> MusicScreen(
-                modifier = Modifier.weight(1f),
-                tracks = audioItems,
-                loading = audioLoading,
-                hasPermission = hasAudioPermission,
-                selectedAudio = selectedAudio,
-                isPlaying = playerIsPlaying,
-                onRequestPermission = { audioPermissionLauncher.launch(requiredAudioPermissions()) },
-                onRefresh = { refreshAudio() },
-                onOpenAudio = { openAudio(it) },
-                onTogglePlayback = {
-                    if (player.isPlaying) player.pause() else player.play()
-                }
-            )
-            3 -> VideoLibraryScreen(
-                modifier = Modifier.weight(1f),
-                videos = videos,
-                currentVideoId = selectedVideo?.id,
-                loading = videoLoading,
-                hasPermission = hasVideoPermission,
-                limitedAccess = hasVideoPermission && !hasFullVideoPermission,
-                selectedFilter = "Listes",
-                selectedList = selectedList,
-                gridMode = false,
-                searchOpen = false,
-                searchQuery = "",
-                favoriteIds = favoriteIds,
-                historyIds = historyIds,
-                onSearchQueryChange = {},
-                onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
-                onRefresh = { refreshVideos() },
-                onFilterChange = {},
-                onSelectList = { selectedList = it },
-                onToggleGrid = {},
-                onToggleSearch = {},
-                onOpenHistory = { selectedList = "Historique" },
-                onOpenMusic = { selectedTab = 2 },
+                onOpenHistory = { selectedFilter = "Listes"; selectedList = "Historique" },
+                onOpenMusic = { profileSection = "music"; selectedTab = 4 },
                 onOpenVideo = { openVideo(it) },
                 onToggleFavorite = { video ->
                     if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id) else favoriteIds.add(video.id)
@@ -514,22 +457,61 @@ private fun NexaPlayApp() {
                 },
                 onShareVideo = { shareVideo(context, it) }
             )
-            else -> MoreScreen(
-                modifier = Modifier.weight(1f),
-                videoCount = videos.size,
-                favoriteCount = favoriteIds.size,
-                historyCount = historyIds.size,
-                onFavorites = { selectedTab = 0; selectedFilter = "Listes"; selectedList = "Favoris" },
-                onHistory = { selectedTab = 0; selectedFilter = "Listes"; selectedList = "Historique" },
-                onFolders = { selectedTab = 1; selectedFilter = "Dossiers" },
-                onMusic = { selectedTab = 2 },
-                onDownloads = { selectedTab = 1; refreshDownloads() },
-                onRefresh = {
-                    refreshVideos()
-                    if (hasAudioPermission) refreshAudio()
-                    refreshDownloads()
-                }
+            2 -> PlayerHubScreen(
+                modifier = Modifier.weight(1f), video = selectedVideo, isPlaying = playerIsPlaying,
+                positionMs = playerPositionMs, durationMs = playerDurationMs,
+                onPlay = { selectedVideo?.let { openVideo(it) } },
+                onTogglePlayback = { if (player.isPlaying) player.pause() else player.play() },
+                onExplore = { selectedTab = 1 }
             )
+            3 -> VideoLibraryScreen(
+                modifier = Modifier.weight(1f), videos = videos, currentVideoId = selectedVideo?.id,
+                loading = videoLoading, hasPermission = hasVideoPermission,
+                limitedAccess = hasVideoPermission && !hasFullVideoPermission,
+                selectedFilter = "Listes", selectedList = selectedList, gridMode = false,
+                searchOpen = false, searchQuery = "", favoriteIds = favoriteIds, historyIds = historyIds,
+                onSearchQueryChange = {},
+                onRequestPermission = { videoPermissionLauncher.launch(requiredVideoPermissions()) },
+                onRefresh = { refreshVideos() }, onFilterChange = {},
+                onSelectList = { selectedList = it }, onToggleGrid = {}, onToggleSearch = {},
+                onOpenHistory = { selectedList = "Historique" },
+                onOpenMusic = { profileSection = "music"; selectedTab = 4 },
+                onOpenVideo = { openVideo(it) },
+                onToggleFavorite = { video ->
+                    if (favoriteIds.contains(video.id)) favoriteIds.remove(video.id) else favoriteIds.add(video.id)
+                    saveFavorites()
+                },
+                onShareVideo = { shareVideo(context, it) }
+            )
+            else -> when (profileSection) {
+                "music" -> MusicScreen(
+                    modifier = Modifier.weight(1f), tracks = audioItems, loading = audioLoading,
+                    hasPermission = hasAudioPermission, selectedAudio = selectedAudio, isPlaying = playerIsPlaying,
+                    onRequestPermission = { audioPermissionLauncher.launch(requiredAudioPermissions()) },
+                    onRefresh = { refreshAudio() }, onOpenAudio = { openAudio(it) },
+                    onTogglePlayback = { if (player.isPlaying) player.pause() else player.play() }
+                )
+                "downloads" -> DownloadScreen(
+                    modifier = Modifier.weight(1f), url = downloadUrl, onUrlChange = { downloadUrl = it },
+                    downloads = downloadItems, onDownload = { addDownload() },
+                    onRefresh = { refreshDownloads() },
+                    onOpenDownload = { item -> openDownloadedFile(context, item.id) }
+                )
+                else -> MoreScreen(
+                    modifier = Modifier.weight(1f), videoCount = videos.size,
+                    favoriteCount = favoriteIds.size, historyCount = historyIds.size,
+                    onFavorites = { selectedTab = 3; selectedList = "Favoris" },
+                    onHistory = { selectedTab = 3; selectedList = "Historique" },
+                    onFolders = { selectedTab = 1; selectedFilter = "Dossiers" },
+                    onMusic = { profileSection = "music"; if (audioItems.isEmpty()) refreshAudio() },
+                    onDownloads = { profileSection = "downloads"; refreshDownloads() },
+                    onRefresh = {
+                        refreshVideos()
+                        if (hasAudioPermission) refreshAudio()
+                        refreshDownloads()
+                    }
+                )
+            }
         }
 
         if (selectedVideo != null || selectedAudio != null) {
@@ -546,7 +528,11 @@ private fun NexaPlayApp() {
         }
 
         BottomNavigation(selectedTab = selectedTab, onSelect = {
-            if (it == 2 && selectedVideo != null) playerExpanded = true else selectedTab = it
+            if (it == 2 && selectedVideo != null) playerExpanded = true
+            else {
+                if (it == 4) profileSection = "profile"
+                selectedTab = it
+            }
         })
     }
 }
@@ -822,6 +808,34 @@ private fun CinematicHomeScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerHubScreen(
+    modifier: Modifier, video: VideoItem?, isPlaying: Boolean,
+    positionMs: Long, durationMs: Long, onPlay: () -> Unit,
+    onTogglePlayback: () -> Unit, onExplore: () -> Unit
+) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Lecture", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        if (video == null) {
+            EmptyStateCard("Aucune lecture en cours", "Choisis une vidéo dans Explorer ou dans ta collection pour commencer.")
+            Button(onClick = onExplore, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Search, null); Text("  Explorer les vidéos")
+            }
+        } else {
+            VideoThumbnail(video, Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(20.dp)))
+            Text(video.title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("${formatDuration(positionMs)} / ${formatDuration(durationMs)}", color = MutedText)
+            Button(onClick = onPlay, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.PlayArrow, null); Text("  Ouvrir le lecteur")
+            }
+            Button(onClick = onTogglePlayback, modifier = Modifier.fillMaxWidth()) {
+                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null)
+                Text(if (isPlaying) "  Mettre en pause" else "  Reprendre")
             }
         }
     }
