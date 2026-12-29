@@ -401,6 +401,7 @@ private fun NexaPlayApp() {
             0 -> VideoLibraryScreen(
                 modifier = Modifier.weight(1f),
                 videos = videos,
+                currentVideoId = selectedVideo?.id,
                 loading = videoLoading,
                 hasPermission = hasVideoPermission,
                 selectedFilter = selectedFilter,
@@ -493,6 +494,7 @@ private fun NexaPlayApp() {
 private fun VideoLibraryScreen(
     modifier: Modifier,
     videos: List<VideoItem>,
+    currentVideoId: Long?,
     loading: Boolean,
     hasPermission: Boolean,
     selectedFilter: String,
@@ -619,7 +621,7 @@ private fun VideoLibraryScreen(
                         } else {
                             items(listVideos, key = { "list-\${selectedList}-\${it.id}" }) { video ->
                                 VideoListItem(
-                                    video, favoriteIds.contains(video.id), onOpenVideo,
+                                    video, favoriteIds.contains(video.id), video.id == currentVideoId, onOpenVideo,
                                     onToggleFavorite, onShareVideo
                                 )
                             }
@@ -643,7 +645,7 @@ private fun VideoLibraryScreen(
                         }
                         items(itemsInFolder, key = { "folder-\${folder}-\${it.id}" }) { video ->
                             VideoListItem(
-                                video, favoriteIds.contains(video.id), onOpenVideo,
+                                video, favoriteIds.contains(video.id), video.id == currentVideoId, onOpenVideo,
                                 onToggleFavorite, onShareVideo
                             )
                         }
@@ -842,6 +844,7 @@ private fun ShortVideoCard(
 private fun VideoListItem(
     video: VideoItem,
     isFavorite: Boolean,
+    isCurrent: Boolean,
     onOpen: (VideoItem) -> Unit,
     onFavorite: (VideoItem) -> Unit,
     onShare: (VideoItem) -> Unit
@@ -870,6 +873,7 @@ private fun VideoListItem(
             Text(
                 video.title,
                 fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+                color = if (isCurrent) Accent else SoftWhite,
                 maxLines = 2, overflow = TextOverflow.Ellipsis
             )
             Text(formatSize(video.sizeBytes), color = MutedText, fontSize = 12.sp)
